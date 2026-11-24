@@ -1,0 +1,112 @@
+"""Entities API router for listing and managing asset criticality."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from app.api.health import get_db_manager
+from app.core.database import DatabaseManager
+from app.models.enums import CriticalityTier, EntityType
+from app.schemas.entity import (
+    EntityListResponse,
+    EntityPatchRequest,
+    EntityPatchResponse,
+    EntityResponse,
+)
+from app.services.entity_service import EntityNotFoundError, EntityService
+
+router = APIRouter(prefix="/entities", tags=["entities"])
+
+
+@router.get("", response_model=EntityListResponse, summary="List normalized entities")
+async def list_entities(
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    entity_type: EntityType | None = None,
+    criticality_tier: CriticalityTier | None = None,
+    search: Annotated[str | None, Query(max_length=128)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> EntityListResponse:
+    """List entities with optional filtering by type, tier, and substring search."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = EntityService(session)
+        return await service.list_entities(
+            entity_type=entity_type,
+            criticality_tier=criticality_tier,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
+@router.get("/{entity_id}", response_model=EntityResponse, summary="Get entity by UUID")
+async def get_entity(
+    entity_id: uuid.UUID,
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> EntityResponse:
+    """Retrieve a single entity record."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = EntityService(session)
+        try:
+            return await service.get_entity(entity_id)
+        except EntityNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Entity not found.",
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
+@router.patch(
+    "/{entity_id}",
+    response_model=EntityPatchResponse,
+    summary="Update entity criticality tier and recalculate linked alert scores",
+)
+async def patch_entity(
+    entity_id: uuid.UUID,
+    payload: EntityPatchRequest,
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> EntityPatchResponse:
+    """Update entity criticality/correlatable flag and refresh linked open alert scores."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = EntityService(session)
+        try:
+            return await service.patch_entity(entity_id, payload)
+        except EntityNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Entity not found.",
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
