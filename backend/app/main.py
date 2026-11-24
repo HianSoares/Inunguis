@@ -1,13 +1,32 @@
 """FastAPI application entrypoint and factory."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.health import router as health_router
 from app.api.v1 import api_v1_router
 from app.core.config import Settings, get_settings
+from app.core.database import DatabaseManager
 from app.core.logging import configure_logging
 from app.core.middleware import CorrelationIdMiddleware
+from app.core.redis import RedisManager
+
+
+@asynccontextmanager
+async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """Dispose database and Redis pools cleanly on application shutdown."""
+    try:
+        yield
+    finally:
+        db_manager: DatabaseManager | None = getattr(application.state, "db_manager", None)
+        redis_manager: RedisManager | None = getattr(application.state, "redis_manager", None)
+        if db_manager is not None:
+            await db_manager.dispose()
+        if redis_manager is not None:
+            await redis_manager.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -23,7 +42,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None if is_production else "/docs",
         redoc_url=None,
         openapi_url=None if is_production else "/openapi.json",
+        lifespan=_lifespan,
     )
+
+    application.state.db_manager = DatabaseManager(cfg)
+    application.state.redis_manager = RedisManager(cfg)
 
     application.add_middleware(
         CORSMiddleware,

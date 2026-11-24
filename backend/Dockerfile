@@ -10,7 +10,8 @@ WORKDIR /app
 RUN addgroup --system --gid 10001 appgroup \
     && adduser --system --uid 10001 --gid 10001 --no-create-home appuser
 
-COPY pyproject.toml ./
+COPY pyproject.toml alembic.ini ./
+COPY alembic ./alembic
 COPY app ./app
 
 RUN pip install --no-cache-dir . \
