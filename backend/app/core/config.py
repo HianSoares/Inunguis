@@ -1,0 +1,43 @@
+"""Typed application settings loaded from environment variables."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Centralized configuration for HUB SOAR backend."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "HUB SOAR"
+    app_version: str = "0.1.0"
+    app_env: Literal["development", "staging", "production", "test"] = "development"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    cors_origins: str = "http://localhost:3000"
+
+    lgpd_pii_masking_enabled: bool = True
+    ingestion_mock_mode: bool = True
+
+    jwt_secret_key: SecretStr | None = None
+    qradar_sec_token: SecretStr | None = None
+    trend_v1_api_token: SecretStr | None = None
+    wazuh_indexer_password: SecretStr | None = None
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Parse comma-separated CORS origins into a clean list."""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached application settings instance."""
+    return Settings()

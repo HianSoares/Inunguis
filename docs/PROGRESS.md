@@ -15,13 +15,13 @@
 
 | Sprint | Tema | Concluídas | Progresso |
 | :--- | :--- | :---: | :---: |
-| Sprint 1 | Fundação & Infraestrutura | `1 / 4` | `25%` |
+| Sprint 1 | Fundação & Infraestrutura | `2 / 4` | `50%` |
 | Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `0 / 4` | `0%` |
 | Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `0 / 4` | `0%` |
 | Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `0 / 4` | `0%` |
 | Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `0 / 4` | `0%` |
 | Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `0 / 4` | `0%` |
-| **Total** | **HUB SOAR MVP Completo** | **`1 / 24`** | **`4%`** |
+| **Total** | **HUB SOAR MVP Completo** | **`2 / 24`** | **`8%`** |
 
 ---
 
@@ -30,7 +30,7 @@
 | ID | Tarefa | Sprint | Status | Responsável Atual | Notas do Aprovador |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `T-01` | Docker Compose, Banco com `pgvector`, Redis e `.env.example` | Sprint 1 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-06 validados (Compose OK, Postgres+pgvector e Redis healthy). |
-| `T-02` | Skeleton FastAPI, Configuração Tipada, Logging JSON e Toolchain QA | Sprint 1 | `[ ] Pendente` | — | Depende de `T-01`. |
+| `T-02` | Skeleton FastAPI, Configuração Tipada, Logging JSON e Toolchain QA | Sprint 1 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-06 validados (8/8 pytest, ruff, mypy strict, Docker non-root HTTP 200). |
 | `T-03` | SQLAlchemy Async, Alembic e Healthcheck de Dependências (`/health/ready`) | Sprint 1 | `[ ] Pendente` | — | Depende de `T-01`, `T-02`. |
 | `T-04` | Skeleton Next.js (App Router, TypeScript Strict, Tailwind CSS) | Sprint 1 | `[ ] Pendente` | — | Depende de `T-02`, `T-03`. |
 | `T-05` | Models SQLAlchemy e Migração Alembic das Tabelas Core | Sprint 2 | `[ ] Pendente` | — | Depende de `T-03`. |
