@@ -4,7 +4,7 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import CriticalityTier, EntityType
+from app.models.enums import AuditActorType, CriticalityTier, EntityType
 from app.repositories.entity_repo import EntityRepository
 from app.schemas.entity import (
     EntityListResponse,
@@ -12,6 +12,7 @@ from app.schemas.entity import (
     EntityPatchResponse,
     EntityResponse,
 )
+from app.services.audit_service import AuditService
 from app.services.risk_score import RiskScoreService, compute_asset_criticality_score
 
 
@@ -31,6 +32,7 @@ class EntityService:
         self._session = session
         self._repo = EntityRepository(session)
         self._risk_service = risk_service or RiskScoreService()
+        self._audit_service = AuditService(session)
 
     async def list_entities(
         self,
@@ -67,6 +69,10 @@ class EntityService:
         self,
         entity_id: uuid.UUID,
         payload: EntityPatchRequest,
+        *,
+        actor_id: uuid.UUID | None = None,
+        source_ip: str | None = None,
+        correlation_id: str | None = None,
     ) -> EntityPatchResponse:
         """Update entity properties and recalculate risk scores for open linked alerts."""
         entity = await self._repo.get_by_id(entity_id)
@@ -74,6 +80,7 @@ class EntityService:
             raise EntityNotFoundError(f"Entity {entity_id} not found.")
 
         previous_tier = entity.criticality_tier
+        previous_is_correlatable = entity.is_correlatable
         await self._repo.update_entity(
             entity,
             criticality_tier=payload.criticality_tier,
@@ -101,6 +108,23 @@ class EntityService:
                     alert.risk_score = new_risk_score
                     recalculated_count += 1
 
+        await self._audit_service.record_event(
+            actor_type=AuditActorType.USER if actor_id is not None else AuditActorType.SYSTEM,
+            actor_id=actor_id,
+            action="entity.updated",
+            target_type="entity",
+            target_id=str(entity.id),
+            source_ip=source_ip,
+            correlation_id=correlation_id,
+            details={
+                "entity_type": entity.entity_type,
+                "previous_criticality_tier": previous_tier,
+                "new_criticality_tier": entity.criticality_tier,
+                "previous_is_correlatable": previous_is_correlatable,
+                "new_is_correlatable": entity.is_correlatable,
+                "recalculated_alerts_count": recalculated_count,
+            },
+        )
         await self._session.commit()
         await self._session.refresh(entity)
 

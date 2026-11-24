@@ -9,6 +9,7 @@ from app.models.alert import Alert
 from app.models.enums import (
     AlertSeverity,
     AlertStatus,
+    AuditActorType,
     CriticalityTier,
     EntityType,
     QueueType,
@@ -26,6 +27,7 @@ from app.schemas.alert import (
     TriageRequest,
     TriageResponse,
 )
+from app.services.audit_service import AuditService
 
 
 class AlertNotFoundError(LookupError):
@@ -46,6 +48,7 @@ class TriageService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._repo = AlertRepository(session)
+        self._audit_service = AuditService(session)
 
     async def list_alerts(
         self,
@@ -82,6 +85,9 @@ class TriageService:
         self,
         alert_id: uuid.UUID,
         payload: TriageRequest,
+        *,
+        source_ip: str | None = None,
+        correlation_id: str | None = None,
     ) -> TriageResponse:
         """Validate state transition, update alert, and persist triage history entry."""
         alert = await self._repo.get_by_id(alert_id)
@@ -124,6 +130,26 @@ class TriageService:
             justification=payload.justification,
             previous_queue=previous_queue,
             new_queue=new_queue,
+            created_at=now,
+        )
+        await self._audit_service.record_event(
+            actor_type=AuditActorType.USER,
+            actor_id=analyst.id,
+            action=f"alert.triage.{payload.action.value}",
+            target_type="alert",
+            target_id=str(alert.id),
+            source_ip=source_ip,
+            correlation_id=correlation_id,
+            details={
+                "triage_history_id": str(entry.id),
+                "action": payload.action.value,
+                "classification": (
+                    payload.classification.value if payload.classification is not None else None
+                ),
+                "previous_queue": previous_queue.value,
+                "new_queue": new_queue.value,
+                "new_status": alert.status,
+            },
             created_at=now,
         )
         await self._session.commit()

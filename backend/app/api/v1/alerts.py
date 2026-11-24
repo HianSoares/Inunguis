@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.api.health import get_db_manager
 from app.core.database import DatabaseManager
@@ -91,6 +91,7 @@ async def get_alert_detail(
 async def triage_alert(
     alert_id: uuid.UUID,
     payload: TriageRequest,
+    request: Request,
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
 ) -> TriageResponse:
     """Apply claim, close, reopen, or escalate workflow transition with audit trail."""
@@ -100,10 +101,11 @@ async def triage_alert(
             detail="Database is not configured.",
         )
 
+    source_ip = request.client.host if request.client is not None else None
     async for session in db_manager.get_session():
         service = TriageService(session)
         try:
-            return await service.triage_alert(alert_id, payload)
+            return await service.triage_alert(alert_id, payload, source_ip=source_ip)
         except (AlertNotFoundError, AnalystNotFoundError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

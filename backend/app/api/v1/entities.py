@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.api.health import get_db_manager
 from app.core.database import DatabaseManager
@@ -87,6 +87,7 @@ async def get_entity(
 async def patch_entity(
     entity_id: uuid.UUID,
     payload: EntityPatchRequest,
+    request: Request,
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
 ) -> EntityPatchResponse:
     """Update entity criticality/correlatable flag and refresh linked open alert scores."""
@@ -96,10 +97,11 @@ async def patch_entity(
             detail="Database is not configured.",
         )
 
+    source_ip = request.client.host if request.client is not None else None
     async for session in db_manager.get_session():
         service = EntityService(session)
         try:
-            return await service.patch_entity(entity_id, payload)
+            return await service.patch_entity(entity_id, payload, source_ip=source_ip)
         except EntityNotFoundError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
