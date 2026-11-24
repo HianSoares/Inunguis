@@ -1,6 +1,7 @@
 """Async Alembic environment configuration."""
 
 import asyncio
+import importlib
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -10,6 +11,8 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 from app.core.config import get_settings
 from app.core.database import Base
+
+importlib.import_module("app.models")
 
 config = context.config
 
