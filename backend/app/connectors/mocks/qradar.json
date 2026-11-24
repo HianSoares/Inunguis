@@ -1,0 +1,30 @@
+[
+  {
+    "id": 48219,
+    "description": "Multiple Failed Logins Followed by Successful Kerberos Ticket on DC",
+    "full_description": "Offense QRadar #48219 correlacionou 28 falhas de logon seguidas de ticket Kerberos para svc_backup a partir de 10.20.30.45.",
+    "severity": 8,
+    "start_time": 1763993528000,
+    "offense_source": "10.20.30.45",
+    "destination_host": "dc01.corp.local",
+    "username": "svc_backup",
+    "categories": ["Authentication / Brute Force"],
+    "rules": [{"id": 100412}],
+    "mitre_tactics": ["TA0006"],
+    "mitre_techniques": ["T1110.001"]
+  },
+  {
+    "id": 48225,
+    "description": "Scheduled Vulnerability Scanner Port Sweep from Authorized Nessus",
+    "full_description": "Varredura TCP autorizada originada pelo scanner interno nessus01.corp.local.",
+    "severity": 3,
+    "start_time": 1763994100000,
+    "offense_source": "10.50.10.20",
+    "destination_host": "app01.corp.local",
+    "username": "svc_nessus",
+    "categories": ["Reconnaissance / Port Scan"],
+    "rules": [{"id": 100890}],
+    "mitre_tactics": ["TA0043"],
+    "mitre_techniques": ["T1046"]
+  }
+]

@@ -1,1 +1,41 @@
-"""SIEM/EDR/XDR connectors package (populated in Sprint 2)."""
+"""SIEM/EDR/XDR connectors package."""
+
+from app.connectors.base import (
+    BaseConnector,
+    CircuitBreaker,
+    CircuitBreakerOpenError,
+    ConnectorError,
+    PermanentConnectorError,
+    SSRFValidationError,
+    TransientConnectorError,
+    validate_connector_url,
+)
+from app.connectors.qradar import QRadarConnector
+from app.connectors.trend_vision_one import TrendVisionOneConnector
+from app.connectors.wazuh import WazuhConnector
+from app.core.config import Settings
+
+
+def build_connectors(settings: Settings) -> list[BaseConnector]:
+    """Instantiate all official HUB SOAR connectors with shared settings."""
+    return [
+        QRadarConnector(settings=settings),
+        TrendVisionOneConnector(settings=settings),
+        WazuhConnector(settings=settings),
+    ]
+
+
+__all__ = [
+    "BaseConnector",
+    "CircuitBreaker",
+    "CircuitBreakerOpenError",
+    "ConnectorError",
+    "PermanentConnectorError",
+    "QRadarConnector",
+    "SSRFValidationError",
+    "TransientConnectorError",
+    "TrendVisionOneConnector",
+    "WazuhConnector",
+    "build_connectors",
+    "validate_connector_url",
+]

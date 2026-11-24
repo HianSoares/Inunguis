@@ -25,6 +25,14 @@ class Settings(BaseSettings):
 
     lgpd_pii_masking_enabled: bool = True
     ingestion_mock_mode: bool = True
+    connector_http_timeout_seconds: float = 15.0
+    connector_tls_verify: bool = True
+    custom_ca_bundle_path: str | None = None
+
+    qradar_base_url: str | None = None
+    trend_v1_base_url: str | None = None
+    wazuh_indexer_url: str | None = None
+    wazuh_indexer_user: str | None = None
 
     database_url: SecretStr | None = None
     redis_url: SecretStr | None = None

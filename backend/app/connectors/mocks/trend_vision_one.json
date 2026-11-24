@@ -1,0 +1,64 @@
+[
+  {
+    "id": "WB-20261124-00914",
+    "modelId": "TV1-MODEL-LSASS-DUMP-02",
+    "model": "Suspicious LSASS Memory Access via Comsvcs.dll",
+    "description": "Trend Vision One Workbench detectou rundll32.exe acessando memoria do lsass.exe em dc01.corp.local sob contexto svc_backup.",
+    "severity": "critical",
+    "createdDateTime": "2026-11-24T14:15:42Z",
+    "indicatorType": "Credential Dumping",
+    "impactScope": {
+      "entities": [
+        {
+          "entityType": "host",
+          "entityValue": {
+            "name": "dc01.corp.local",
+            "ips": ["10.10.0.10"]
+          }
+        },
+        {
+          "entityType": "account",
+          "entityValue": "svc_backup"
+        },
+        {
+          "entityType": "process",
+          "entityValue": "rundll32.exe"
+        }
+      ]
+    },
+    "indicators": [
+      {
+        "type": "sha256",
+        "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "mitreMapping": ["T1003.001"]
+      }
+    ],
+    "mitreTactics": ["TA0006"]
+  },
+  {
+    "id": "WB-20261124-00920",
+    "modelId": "TV1-MODEL-PS-ADMIN-05",
+    "model": "Encoded PowerShell Execution by IT Automation",
+    "description": "Execucao de PowerShell administrativo em ws-fin-12.corp.local.",
+    "severity": "medium",
+    "createdDateTime": "2026-11-24T14:22:10Z",
+    "indicatorType": "Execution",
+    "impactScope": {
+      "entities": [
+        {
+          "entityType": "host",
+          "entityValue": {
+            "name": "ws-fin-12.corp.local",
+            "ips": ["10.30.4.12"]
+          }
+        },
+        {
+          "entityType": "account",
+          "entityValue": "svc_sccm"
+        }
+      ]
+    },
+    "indicators": [],
+    "mitreTactics": ["TA0002"]
+  }
+]

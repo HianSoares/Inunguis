@@ -1,0 +1,51 @@
+[
+  {
+    "id": "1732457801.99812",
+    "timestamp": "2026-11-24T14:15:44Z",
+    "rule": {
+      "id": "92213",
+      "level": 10,
+      "description": "Sysmon - Event 10: Process Accessed lsass.exe",
+      "groups": ["sysmon_eid10"],
+      "mitre": {
+        "tactic": ["TA0006"],
+        "id": ["T1003.001"]
+      }
+    },
+    "agent": {
+      "id": "004",
+      "name": "dc01.corp.local",
+      "ip": "10.10.0.10"
+    },
+    "data": {
+      "srcip": "10.20.30.45",
+      "dstuser": "svc_backup",
+      "process_name": "rundll32.exe"
+    },
+    "full_log": "Sysmon EventID 10 GrantedAccess 0x1010 em lsass.exe originado por rundll32.exe"
+  },
+  {
+    "id": "1732458120.11402",
+    "timestamp": "2026-11-24T14:25:15Z",
+    "rule": {
+      "id": "5501",
+      "level": 4,
+      "description": "PAM: Login session opened for backup service",
+      "groups": ["pam"],
+      "mitre": {
+        "tactic": [],
+        "id": []
+      }
+    },
+    "agent": {
+      "id": "019",
+      "name": "bkp01.corp.local",
+      "ip": "10.10.2.50"
+    },
+    "data": {
+      "srcip": "127.0.0.1",
+      "dstuser": "root"
+    },
+    "full_log": "pam_unix(cron:session): session opened for user root"
+  }
+]
