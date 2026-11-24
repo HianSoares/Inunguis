@@ -1,0 +1,55 @@
+# HUB SOAR — Quadro de Progresso das Tarefas
+
+> **Regra de Governança:** Nenhuma tarefa pode pular estágios da esteira (**Orquestrador → Criador → Revisor → Aprovador**). **Apenas o agente Aprovador** pode alterar o status de uma tarefa para `[x] Aprovada` após validar Critérios de Aceite, testes, linters e ambiente.
+
+## Legenda de Status
+
+- `[ ] Pendente` — Tarefa aguardando início pelo Orquestrador.
+- `[~] Em Execução` — Tarefa planejada pelo Orquestrador e em implementação pelo Criador (ou em ciclo de correção).
+- `[?] Em Revisão` — Implementação concluída pelo Criador; aguardando auditoria do Revisor ou Gate do Aprovador.
+- `[x] Aprovada` — Validada pelo Aprovador com todos os Critérios de Aceite comprovados.
+
+---
+
+## Resumo por Sprint
+
+| Sprint | Tema | Concluídas | Progresso |
+| :--- | :--- | :---: | :---: |
+| Sprint 1 | Fundação & Infraestrutura | `0 / 4` | `0%` |
+| Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `0 / 4` | `0%` |
+| Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `0 / 4` | `0%` |
+| Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `0 / 4` | `0%` |
+| Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `0 / 4` | `0%` |
+| Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `0 / 4` | `0%` |
+| **Total** | **HUB SOAR MVP Completo** | **`0 / 24`** | **`0%`** |
+
+---
+
+## Quadro Vivo de Tarefas
+
+| ID | Tarefa | Sprint | Status | Responsável Atual | Notas do Aprovador |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `T-01` | Docker Compose, Banco com `pgvector`, Redis e `.env.example` | Sprint 1 | `[ ] Pendente` | — | Aguardando início da Sprint 1. |
+| `T-02` | Skeleton FastAPI, Configuração Tipada, Logging JSON e Toolchain QA | Sprint 1 | `[ ] Pendente` | — | Depende de `T-01`. |
+| `T-03` | SQLAlchemy Async, Alembic e Healthcheck de Dependências (`/health/ready`) | Sprint 1 | `[ ] Pendente` | — | Depende de `T-01`, `T-02`. |
+| `T-04` | Skeleton Next.js (App Router, TypeScript Strict, Tailwind CSS) | Sprint 1 | `[ ] Pendente` | — | Depende de `T-02`, `T-03`. |
+| `T-05` | Models SQLAlchemy e Migração Alembic das Tabelas Core | Sprint 2 | `[ ] Pendente` | — | Depende de `T-03`. |
+| `T-06` | Schema Normalizado OCSF-Lite, Extrator de Entidades e Ingestão Idempotente | Sprint 2 | `[ ] Pendente` | — | Depende de `T-05`. |
+| `T-07` | Conectores QRadar, Trend Vision One e Wazuh (Com Modo Mock Offline) | Sprint 2 | `[ ] Pendente` | — | Depende de `T-06`. |
+| `T-08` | Workers Celery + Celery Beat e Endpoint de Sync / Mock Ingest | Sprint 2 | `[ ] Pendente` | — | Depende de `T-07`. |
+| `T-09` | Motor de Risk Score Dinâmico e CRUD de Criticidade de Ativos | Sprint 3 | `[ ] Pendente` | — | Depende de `T-06`. |
+| `T-10` | API de Triagem (Inbox Priorizada, Detalhes e Fechamento) | Sprint 3 | `[ ] Pendente` | — | Depende de `T-08`, `T-09`. |
+| `T-11` | Serviço de Trilha de Auditoria Imutável (`audit_logs`) | Sprint 3 | `[ ] Pendente` | — | Depende de `T-05`, `T-10`. |
+| `T-12` | Frontend — Inbox de Triagem Priorizada e Detalhe do Alerta | Sprint 3 | `[ ] Pendente` | — | Depende de `T-04`, `T-10`. |
+| `T-13` | Fingerprint Determinístico (SHA-256) e Motor de `learned_rules` (Camada 1) | Sprint 4 | `[ ] Pendente` | — | Depende de `T-10`, `T-11`. |
+| `T-14` | Detecção de Quebra de Baseline (Spike Detection) | Sprint 4 | `[ ] Pendente` | — | Depende de `T-13`. |
+| `T-15` | Job de Expiração de TTL e API da Fila "Comportamento Esperado" | Sprint 4 | `[ ] Pendente` | — | Depende de `T-13`, `T-14`. |
+| `T-16` | Frontend — Fila "Comportamento Esperado", Indicadores de TTL e Alertas de Spike | Sprint 4 | `[ ] Pendente` | — | Depende de `T-12`, `T-15`. |
+| `T-17` | Motor de Correlação Cross-Tool no Worker | Sprint 5 | `[ ] Pendente` | — | Depende de `T-09`, `T-14`. |
+| `T-18` | API e Frontend de Incidentes Correlacionados | Sprint 5 | `[ ] Pendente` | — | Depende de `T-17`, `T-12`. |
+| `T-19` | Motor de Aprendizado Camada 2 Vetorial (`pgvector` + Embeddings Locais) | Sprint 5 | `[ ] Pendente` | — | Depende de `T-05`, `T-14`. |
+| `T-20` | Frontend — Painel "Memória do SOC" no Detalhe do Alerta | Sprint 5 | `[ ] Pendente` | — | Depende de `T-16`, `T-19`. |
+| `T-21` | API e Frontend de Governança de Regras Aprendidas | Sprint 6 | `[ ] Pendente` | — | Depende de `T-15`, `T-16`. |
+| `T-22` | Relatório de Tuning na Origem (QRadar, Trend Vision One e Wazuh) | Sprint 6 | `[ ] Pendente` | — | Depende de `T-15`, `T-21`. |
+| `T-23` | Autenticação (Local Argon2id/JWT + AD/LDAP + OIDC/SSO), RBAC e LGPD | Sprint 6 | `[ ] Pendente` | — | Depende de `T-11`, `T-21`. |
+| `T-24` | Hardening Final AppSec, OWASP Checklist e Guia de Deploy On-Premise | Sprint 6 | `[ ] Pendente` | — | Depende de `T-18`, `T-20`, `T-22`, `T-23`. |
