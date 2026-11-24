@@ -1,0 +1,108 @@
+"""Ingestion orchestration service coordinating connectors and idempotent storage."""
+
+from collections.abc import Sequence
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.connectors import BaseConnector, ConnectorError, build_connectors
+from app.core.config import Settings
+from app.models.enums import SourceTool
+from app.repositories import AlertRepository
+from app.schemas.ingestion import SourceSyncSummary, SyncResponse
+
+logger = structlog.get_logger(__name__)
+
+
+class IngestionService:
+    """Coordinate fetching, normalizing, and storing alerts with fault isolation."""
+
+    def __init__(
+        self,
+        *,
+        session: AsyncSession,
+        settings: Settings,
+        connectors: Sequence[BaseConnector] | None = None,
+    ) -> None:
+        self._session = session
+        self._settings = settings
+        self._connectors = (
+            list(connectors) if connectors is not None else build_connectors(settings)
+        )
+        self._repo = AlertRepository(session)
+
+    async def sync(self, sources: list[SourceTool] | None = None) -> SyncResponse:
+        """Execute ingestion across selected connectors, isolating per-source failures."""
+        selected = set(sources) if sources else None
+        summaries: list[SourceSyncSummary] = []
+        total_fetched = 0
+        total_created = 0
+        total_deduplicated = 0
+
+        for connector in self._connectors:
+            if selected is not None and connector.source_tool not in selected:
+                continue
+
+            try:
+                normalized_alerts = await connector.fetch_normalized_alerts()
+                created = 0
+                deduplicated = 0
+                for alert_input in normalized_alerts:
+                    result = await self._repo.ingest_alert(alert_input)
+                    if result.created:
+                        created += 1
+                    else:
+                        deduplicated += 1
+
+                await self._session.commit()
+                fetched = len(normalized_alerts)
+                total_fetched += fetched
+                total_created += created
+                total_deduplicated += deduplicated
+
+                summaries.append(
+                    SourceSyncSummary(
+                        source_tool=connector.source_tool,
+                        status="ok",
+                        fetched=fetched,
+                        created=created,
+                        deduplicated=deduplicated,
+                    )
+                )
+            except ConnectorError as exc:
+                await self._session.rollback()
+                logger.warning(
+                    "ingestion_connector_failed",
+                    source_tool=connector.source_tool.value,
+                    error_type=type(exc).__name__,
+                )
+                summaries.append(
+                    SourceSyncSummary(
+                        source_tool=connector.source_tool,
+                        status="error",
+                        error_detail=type(exc).__name__,
+                    )
+                )
+            except Exception as exc:
+                await self._session.rollback()
+                logger.error(
+                    "ingestion_unexpected_failure",
+                    source_tool=connector.source_tool.value,
+                    error_type=type(exc).__name__,
+                )
+                summaries.append(
+                    SourceSyncSummary(
+                        source_tool=connector.source_tool,
+                        status="error",
+                        error_detail=type(exc).__name__,
+                    )
+                )
+
+        return SyncResponse(
+            mode="sync",
+            mock_mode=self._settings.ingestion_mock_mode,
+            total_fetched=total_fetched,
+            total_created=total_created,
+            total_deduplicated=total_deduplicated,
+            sources=summaries,
+        )

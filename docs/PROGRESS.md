@@ -16,12 +16,12 @@
 | Sprint | Tema | Concluídas | Progresso |
 | :--- | :--- | :---: | :---: |
 | Sprint 1 | Fundação & Infraestrutura | `4 / 4` | `100%` |
-| Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `3 / 4` | `75%` |
+| Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `4 / 4` | `100%` |
 | Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `0 / 4` | `0%` |
 | Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `0 / 4` | `0%` |
 | Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `0 / 4` | `0%` |
 | Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `0 / 4` | `0%` |
-| **Total** | **HUB SOAR MVP Completo** | **`7 / 24`** | **`29%`** |
+| **Total** | **HUB SOAR MVP Completo** | **`8 / 24`** | **`33%`** |
 
 ---
 
@@ -36,7 +36,7 @@
 | `T-05` | Models SQLAlchemy e Migração Alembic das Tabelas Core | Sprint 2 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-06 validados (10 tabelas + HNSW pgvector + trigger append-only em audit_logs, Alembic up/down/up, 21/21 pytest unit+integration, ruff, mypy strict e Docker build OK). |
 | `T-06` | Schema Normalizado OCSF-Lite, Extrator de Entidades e Ingestão Idempotente | Sprint 2 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-06 validados (OCSF-lite, normalizador QRadar/Trend/Wazuh, allowlist is_correlatable, ingestão idempotente PG16, 29/29 pytest, ruff, mypy strict e Docker build OK). |
 | `T-07` | Conectores QRadar, Trend Vision One e Wazuh (Com Modo Mock Offline) | Sprint 2 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-06 validados (anti-SSRF, retry tenacity, circuit breaker, Modo Mock 3 fontes, 39/39 unitários OK, ruff, mypy strict e Docker wheel MOCK_COUNTS=2,2,2). |
-| `T-08` | Workers Celery + Celery Beat e Endpoint de Sync / Mock Ingest | Sprint 2 | `[ ] Pendente` | — | Depende de `T-07`. |
+| `T-08` | Workers Celery + Celery Beat e Endpoint de Sync / Mock Ingest | Sprint 2 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-06 validados (Celery+Beat JSON-only, POST /api/v1/ingestion/sync 200/202/403/422/503, sync mock idempotente PG16, 53/53 pytest, ruff, mypy strict e Docker build OK). |
 | `T-09` | Motor de Risk Score Dinâmico e CRUD de Criticidade de Ativos | Sprint 3 | `[ ] Pendente` | — | Depende de `T-06`. |
 | `T-10` | API de Triagem (Inbox Priorizada, Detalhes e Fechamento) | Sprint 3 | `[ ] Pendente` | — | Depende de `T-08`, `T-09`. |
 | `T-11` | Serviço de Trilha de Auditoria Imutável (`audit_logs`) | Sprint 3 | `[ ] Pendente` | — | Depende de `T-05`, `T-10`. |

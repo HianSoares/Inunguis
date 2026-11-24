@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     lgpd_pii_masking_enabled: bool = True
     ingestion_mock_mode: bool = True
+    ingestion_manual_sync_enabled: bool = True
+    ingestion_poll_interval_seconds: int = 300
     connector_http_timeout_seconds: float = 15.0
     connector_tls_verify: bool = True
     custom_ca_bundle_path: str | None = None
@@ -36,6 +38,8 @@ class Settings(BaseSettings):
 
     database_url: SecretStr | None = None
     redis_url: SecretStr | None = None
+    celery_broker_url: SecretStr | None = None
+    celery_result_backend: SecretStr | None = None
     db_pool_size: int = 10
     db_max_overflow: int = 20
     db_pool_timeout_seconds: int = 30
