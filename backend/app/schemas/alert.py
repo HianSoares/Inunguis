@@ -1,0 +1,128 @@
+"""Pydantic v2 contracts for prioritized alerts inbox, details, and triage workflow."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.models.enums import (
+    AlertSeverity,
+    AlertStatus,
+    CriticalityTier,
+    EntityType,
+    QueueType,
+    SourceTool,
+    TriageAction,
+    TriageClassification,
+)
+
+
+class AlertEntitySummary(BaseModel):
+    """Linked entity summary returned inside alert detail responses."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    entity_type: EntityType
+    entity_value: str
+    criticality_tier: CriticalityTier
+    is_correlatable: bool
+    role: str
+
+
+class TriageHistoryItem(BaseModel):
+    """Audit entry for a single analyst triage action on an alert."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    alert_id: uuid.UUID | None = None
+    incident_id: uuid.UUID | None = None
+    analyst_id: uuid.UUID
+    analyst_username: str | None = None
+    action: TriageAction
+    classification: TriageClassification | None = None
+    justification: str
+    previous_queue: QueueType | None = None
+    new_queue: QueueType | None = None
+    created_at: datetime
+
+
+class AlertSummaryResponse(BaseModel):
+    """Alert summary card item for the prioritized triage inbox."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    source_tool: SourceTool
+    external_alert_id: str
+    rule_id: str | None = None
+    title: str
+    category: str
+    severity: AlertSeverity
+    risk_score: int
+    queue_type: QueueType
+    status: AlertStatus
+    spike_detected: bool
+    matched_rule_id: uuid.UUID | None = None
+    mitre_tactics: list[str]
+    mitre_techniques: list[str]
+    event_timestamp: datetime
+    ingested_at: datetime
+    closed_at: datetime | None = None
+
+
+class AlertDetailResponse(AlertSummaryResponse):
+    """Full alert detail payload including OCSF document, entities, and triage history."""
+
+    fingerprint_hash: str
+    description: str | None = None
+    base_severity_score: int
+    asset_criticality_score: int
+    correlation_bonus_score: int
+    historical_factor_score: int
+    normalized_ocsf: dict[str, object]
+    raw_payload: dict[str, object]
+    entities: list[AlertEntitySummary] = Field(default_factory=list)
+    triage_history: list[TriageHistoryItem] = Field(default_factory=list)
+
+
+class AlertListResponse(BaseModel):
+    """Paginated prioritized alerts inbox response."""
+
+    items: list[AlertSummaryResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class TriageRequest(BaseModel):
+    """Validated triage workflow action payload."""
+
+    action: TriageAction
+    classification: TriageClassification | None = None
+    justification: str
+    analyst_id: uuid.UUID | None = None
+
+    @field_validator("justification")
+    @classmethod
+    def validate_justification(cls, value: str) -> str:
+        """Strip whitespace and enforce minimum meaningful justification length."""
+        stripped = value.strip()
+        if len(stripped) < 15:
+            raise ValueError("justification must have at least 15 non-whitespace characters")
+        return stripped
+
+    @model_validator(mode="after")
+    def validate_classification_for_close(self) -> "TriageRequest":
+        """Require explicit classification when closing an alert."""
+        if self.action == TriageAction.CLOSE and self.classification is None:
+            raise ValueError("classification is required when action is 'close'")
+        return self
+
+
+class TriageResponse(BaseModel):
+    """Updated alert state alongside the persisted triage history entry."""
+
+    alert: AlertDetailResponse
+    triage_entry: TriageHistoryItem

@@ -1,13 +1,36 @@
 """Idempotent SQLAlchemy repository for normalized alerts and entities."""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Alert, AlertEntity, CriticalityTier, Entity
+from app.models import (
+    Alert,
+    AlertEntity,
+    AlertSeverity,
+    AlertStatus,
+    AuthProvider,
+    CriticalityTier,
+    Entity,
+    QueueType,
+    SourceTool,
+    TriageAction,
+    TriageClassification,
+    TriageHistory,
+    User,
+    UserRole,
+)
 from app.schemas.ocsf import IngestionResult, NormalizedAlertInput
+
+_BOOTSTRAP_ANALYST_USERNAME = "soc.bootstrap"
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcard characters so user input is treated literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 TIER_SCORES: dict[str, int] = {
     CriticalityTier.TIER_0.value: 25,
@@ -120,3 +143,129 @@ class AlertRepository:
             external_alert_id=payload.external_alert_id,
             entity_count=linked_count,
         )
+
+    async def list_alerts(
+        self,
+        *,
+        queue_type: QueueType | None = None,
+        severity: AlertSeverity | None = None,
+        source_tool: SourceTool | None = None,
+        status: AlertStatus | None = None,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[Alert], int]:
+        """Return paginated alerts ordered by risk_score DESC, event_timestamp DESC."""
+        conditions = []
+        if queue_type is not None:
+            conditions.append(Alert.queue_type == queue_type.value)
+        if severity is not None:
+            conditions.append(Alert.severity == severity.value)
+        if source_tool is not None:
+            conditions.append(Alert.source_tool == source_tool.value)
+        if status is not None:
+            conditions.append(Alert.status == status.value)
+        if search is not None and search.strip():
+            escaped = _escape_like(search.strip())
+            pattern = f"%{escaped}%"
+            conditions.append(
+                or_(
+                    Alert.title.ilike(pattern, escape="\\"),
+                    Alert.external_alert_id.ilike(pattern, escape="\\"),
+                    Alert.category.ilike(pattern, escape="\\"),
+                )
+            )
+
+        count_stmt = select(func.count()).select_from(Alert).where(*conditions)
+        total = int((await self._session.scalar(count_stmt)) or 0)
+
+        items_stmt = (
+            select(Alert)
+            .where(*conditions)
+            .order_by(Alert.risk_score.desc(), Alert.event_timestamp.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        items = list((await self._session.scalars(items_stmt)).all())
+        return items, total
+
+    async def get_by_id(self, alert_id: uuid.UUID) -> Alert | None:
+        """Fetch an alert ORM row by primary key UUID."""
+        result = await self._session.execute(select(Alert).where(Alert.id == alert_id))
+        return result.scalar_one_or_none()
+
+    async def get_entities_for_alert(self, alert_id: uuid.UUID) -> list[tuple[Entity, str]]:
+        """Fetch all linked Entity rows alongside their alert_entities.role."""
+        result = await self._session.execute(
+            select(Entity, AlertEntity.role)
+            .join(AlertEntity, AlertEntity.entity_id == Entity.id)
+            .where(AlertEntity.alert_id == alert_id)
+            .order_by(Entity.entity_type.asc(), Entity.entity_value.asc())
+        )
+        return [(row[0], row[1]) for row in result.all()]
+
+    async def get_triage_history(
+        self, alert_id: uuid.UUID
+    ) -> list[tuple[TriageHistory, str | None]]:
+        """Fetch triage history entries ordered newest first with analyst username."""
+        result = await self._session.execute(
+            select(TriageHistory, User.username)
+            .outerjoin(User, User.id == TriageHistory.analyst_id)
+            .where(TriageHistory.alert_id == alert_id)
+            .order_by(TriageHistory.created_at.desc())
+        )
+        return [(row[0], row[1]) for row in result.all()]
+
+    async def get_user_by_id(self, user_id: uuid.UUID) -> User | None:
+        """Fetch a user row by primary key UUID."""
+        result = await self._session.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
+
+    async def get_or_create_bootstrap_analyst(self) -> User:
+        """Resolve or idempotently create the bootstrap SOC analyst used before T-23 auth."""
+        stmt = (
+            pg_insert(User)
+            .values(
+                username=_BOOTSTRAP_ANALYST_USERNAME,
+                email="soc.bootstrap@hubsoar.local",
+                display_name="Bootstrap SOC Analyst",
+                role=UserRole.SOC_ANALYST_N1.value,
+                auth_provider=AuthProvider.OIDC.value,
+                external_subject="bootstrap-soc-analyst",
+                is_active=True,
+            )
+            .on_conflict_do_nothing(index_elements=["username"])
+        )
+        await self._session.execute(stmt)
+        result = await self._session.execute(
+            select(User).where(User.username == _BOOTSTRAP_ANALYST_USERNAME)
+        )
+        return result.scalar_one()
+
+    async def add_triage_history(
+        self,
+        *,
+        alert_id: uuid.UUID,
+        analyst_id: uuid.UUID,
+        action: TriageAction,
+        classification: TriageClassification | None,
+        justification: str,
+        previous_queue: QueueType,
+        new_queue: QueueType,
+        created_at: datetime | None = None,
+    ) -> TriageHistory:
+        """Insert a new triage_history audit row and flush to obtain its generated ID."""
+        entry = TriageHistory(
+            alert_id=alert_id,
+            analyst_id=analyst_id,
+            action=action.value,
+            classification=classification.value if classification is not None else None,
+            justification=justification,
+            previous_queue=previous_queue.value,
+            new_queue=new_queue.value,
+        )
+        if created_at is not None:
+            entry.created_at = created_at
+        self._session.add(entry)
+        await self._session.flush()
+        return entry

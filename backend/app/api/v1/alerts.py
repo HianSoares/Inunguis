@@ -1,0 +1,121 @@
+"""Alerts API router for prioritized triage inbox, details, and workflow transitions."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from app.api.health import get_db_manager
+from app.core.database import DatabaseManager
+from app.models.enums import AlertSeverity, AlertStatus, QueueType, SourceTool
+from app.schemas.alert import AlertDetailResponse, AlertListResponse, TriageRequest, TriageResponse
+from app.services.triage_service import (
+    AlertNotFoundError,
+    AnalystNotFoundError,
+    InvalidTriageTransitionError,
+    TriageService,
+)
+
+router = APIRouter(prefix="/alerts", tags=["alerts"])
+
+
+@router.get("", response_model=AlertListResponse, summary="List prioritized alerts inbox")
+async def list_alerts(
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    queue_type: QueueType | None = None,
+    severity: AlertSeverity | None = None,
+    source_tool: SourceTool | None = None,
+    status_filter: Annotated[AlertStatus | None, Query(alias="status")] = None,
+    search: Annotated[str | None, Query(max_length=128)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> AlertListResponse:
+    """Return paginated alerts sorted by risk_score DESC, then event_timestamp DESC."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = TriageService(session)
+        return await service.list_alerts(
+            queue_type=queue_type,
+            severity=severity,
+            source_tool=source_tool,
+            status=status_filter,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
+@router.get("/{alert_id}", response_model=AlertDetailResponse, summary="Get alert full details")
+async def get_alert_detail(
+    alert_id: uuid.UUID,
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> AlertDetailResponse:
+    """Retrieve complete alert details including normalized OCSF, entities, and history."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = TriageService(session)
+        try:
+            return await service.get_alert_detail(alert_id)
+        except AlertNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
+@router.post(
+    "/{alert_id}/triage",
+    response_model=TriageResponse,
+    summary="Execute analyst triage action on an alert",
+)
+async def triage_alert(
+    alert_id: uuid.UUID,
+    payload: TriageRequest,
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> TriageResponse:
+    """Apply claim, close, reopen, or escalate workflow transition with audit trail."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = TriageService(session)
+        try:
+            return await service.triage_alert(alert_id, payload)
+        except (AlertNotFoundError, AnalystNotFoundError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except InvalidTriageTransitionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
