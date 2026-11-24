@@ -1,1 +1,5 @@
-"""Data repositories package (populated in Sprint 2)."""
+"""Data repositories package."""
+
+from app.repositories.alert_repo import AlertRepository
+
+__all__ = ["AlertRepository"]
