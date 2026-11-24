@@ -17,11 +17,11 @@
 | :--- | :--- | :---: | :---: |
 | Sprint 1 | Fundação & Infraestrutura | `4 / 4` | `100%` |
 | Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `4 / 4` | `100%` |
-| Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `3 / 4` | `75%` |
+| Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `4 / 4` | `100%` |
 | Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `0 / 4` | `0%` |
 | Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `0 / 4` | `0%` |
 | Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `0 / 4` | `0%` |
-| **Total** | **HUB SOAR MVP Completo** | **`11 / 24`** | **`46%`** |
+| **Total** | **HUB SOAR MVP Completo** | **`12 / 24`** | **`50%`** |
 
 ---
 
@@ -40,7 +40,7 @@
 | `T-09` | Motor de Risk Score Dinâmico e CRUD de Criticidade de Ativos | Sprint 3 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-05 validados (RiskScoreService fórmula oficial + override spike >= 85, CRUD GET/PATCH /api/v1/entities com recálculo automático em PG16, 72/72 pytest, ruff e mypy strict OK). |
 | `T-10` | API de Triagem (Inbox Priorizada, Detalhes e Fechamento) | Sprint 3 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-05 validados (GET /api/v1/alerts ordenado por risk_score DESC com filtros e escape LIKE, GET /api/v1/alerts/{id}, POST /api/v1/alerts/{id}/triage claim/close/reopen/escalate persistido em triage_history no PG16, 76/76 pytest, ruff e mypy strict OK). |
 | `T-11` | Serviço de Trilha de Auditoria Imutável (`audit_logs`) | Sprint 3 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-05 validados (AuditService SHA-256 com pg_advisory_xact_lock e sync de IDENTITY, integração atômica em triagem/entidades, GET /api/v1/audit-logs e /verify detectando adulteração e concorrência no PG16, 83/83 pytest, ruff e mypy strict OK). |
-| `T-12` | Frontend — Inbox de Triagem Priorizada e Detalhe do Alerta | Sprint 3 | `[ ] Pendente` | — | Depende de `T-04`, `T-10`. |
+| `T-12` | Frontend — Inbox de Triagem Priorizada e Detalhe do Alerta | Sprint 3 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-05 validados (cliente alerts-api.ts com type guards sem any, rotas /inbox e /inbox/[id], badges de Risk Score/ferramenta/spike, OCSF/raw colapsáveis, fluxo claim/close/reopen, typecheck, eslint max-warnings=0 e next build OK). |
 | `T-13` | Fingerprint Determinístico (SHA-256) e Motor de `learned_rules` (Camada 1) | Sprint 4 | `[ ] Pendente` | — | Depende de `T-10`, `T-11`. |
 | `T-14` | Detecção de Quebra de Baseline (Spike Detection) | Sprint 4 | `[ ] Pendente` | — | Depende de `T-13`. |
 | `T-15` | Job de Expiração de TTL e API da Fila "Comportamento Esperado" | Sprint 4 | `[ ] Pendente` | — | Depende de `T-13`, `T-14`. |

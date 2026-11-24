@@ -1,16 +1,17 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+type ActivePath = "/" | "/inbox";
+
 interface NavItem {
   label: string;
-  href: string | null;
+  href: ActivePath | null;
   badge: string;
-  active?: boolean;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { label: "Status da Plataforma", href: "/", badge: "Ativo", active: true },
-  { label: "Inbox de Triagem", href: null, badge: "Sprint 3" },
+  { label: "Status da Plataforma", href: "/", badge: "Ativo" },
+  { label: "Inbox de Triagem", href: "/inbox", badge: "Ativo" },
   { label: "Comportamento Esperado", href: null, badge: "Sprint 4" },
   { label: "Incidentes Cross-Tool", href: null, badge: "Sprint 5" },
   { label: "Regras & Tuning", href: null, badge: "Sprint 6" },
@@ -18,9 +19,17 @@ const NAV_ITEMS: readonly NavItem[] = [
 
 interface SocShellProps {
   children: ReactNode;
+  activePath?: ActivePath;
+  title?: string;
+  subtitle?: string;
 }
 
-export function SocShell({ children }: SocShellProps) {
+export function SocShell({
+  children,
+  activePath = "/",
+  title = "Painel de Prontidão & Saúde da Infraestrutura",
+  subtitle = "Monitoramento local de FastAPI, PostgreSQL 16 (pgvector) e Redis 7",
+}: SocShellProps) {
   return (
     <div className="flex min-h-screen flex-col bg-soc-bg text-soc-text lg:flex-row">
       <aside className="w-full border-b border-soc-border bg-soc-surface lg:w-72 lg:border-b-0 lg:border-r">
@@ -42,11 +51,10 @@ export function SocShell({ children }: SocShellProps) {
               <Link
                 key={item.label}
                 href={item.href}
-                className={`flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition ${
-                  item.active
+                className={`flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition ${item.href === activePath
                     ? "border border-sky-500/40 bg-sky-500/10 text-white"
                     : "text-soc-muted hover:bg-soc-surfaceAlt hover:text-white"
-                }`}
+                  }`}
               >
                 <span>{item.label}</span>
                 <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">
@@ -81,12 +89,8 @@ export function SocShell({ children }: SocShellProps) {
       <div className="flex flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-soc-border bg-soc-surface/70 px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-white">
-              Painel de Prontidão & Saúde da Infraestrutura
-            </h2>
-            <p className="text-xs text-soc-muted">
-              Monitoramento local de FastAPI, PostgreSQL 16 (pgvector) e Redis 7
-            </p>
+            <h2 className="text-base font-semibold text-white">{title}</h2>
+            <p className="text-xs text-soc-muted">{subtitle}</p>
           </div>
           <span className="inline-flex items-center gap-2 rounded-full border border-soc-border bg-soc-surfaceAlt px-3 py-1 text-xs text-soc-muted">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
