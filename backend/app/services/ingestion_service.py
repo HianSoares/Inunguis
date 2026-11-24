@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.models.enums import SourceTool
 from app.repositories import AlertRepository
 from app.schemas.ingestion import SourceSyncSummary, SyncResponse
+from app.services.learning_layer1 import Layer1LearningService
 
 logger = structlog.get_logger(__name__)
 
@@ -30,6 +31,7 @@ class IngestionService:
             list(connectors) if connectors is not None else build_connectors(settings)
         )
         self._repo = AlertRepository(session)
+        self._learning_layer1 = Layer1LearningService(session)
 
     async def sync(self, sources: list[SourceTool] | None = None) -> SyncResponse:
         """Execute ingestion across selected connectors, isolating per-source failures."""
@@ -50,6 +52,9 @@ class IngestionService:
                 for alert_input in normalized_alerts:
                     result = await self._repo.ingest_alert(alert_input)
                     if result.created:
+                        alert_id = getattr(result, "alert_id", None)
+                        if alert_id is not None:
+                            await self._learning_layer1.evaluate_alert_by_id(alert_id)
                         created += 1
                     else:
                         deduplicated += 1

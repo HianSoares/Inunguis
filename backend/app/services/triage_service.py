@@ -28,6 +28,7 @@ from app.schemas.alert import (
     TriageResponse,
 )
 from app.services.audit_service import AuditService
+from app.services.learning_layer1 import Layer1LearningService
 
 
 class AlertNotFoundError(LookupError):
@@ -49,6 +50,10 @@ class TriageService:
         self._session = session
         self._repo = AlertRepository(session)
         self._audit_service = AuditService(session)
+        self._learning_layer1 = Layer1LearningService(
+            session,
+            audit_service=self._audit_service,
+        )
 
     async def list_alerts(
         self,
@@ -152,6 +157,18 @@ class TriageService:
             },
             created_at=now,
         )
+        if (
+            payload.action == TriageAction.CLOSE
+            and payload.classification
+            in {TriageClassification.BENIGN_EXPECTED, TriageClassification.FALSE_POSITIVE}
+        ):
+            await self._learning_layer1.evaluate_candidate_after_closure(
+                alert=alert,
+                analyst_id=analyst.id,
+                classification=payload.classification,
+                justification=payload.justification,
+                now=now,
+            )
         await self._session.commit()
 
         detail = await self._build_detail_response(alert)

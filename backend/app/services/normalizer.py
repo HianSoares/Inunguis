@@ -1,8 +1,6 @@
 """Alert normalizer (OCSF-lite), entity extractor, and deterministic fingerprint builder."""
 
-import hashlib
 import ipaddress
-import json
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -16,6 +14,7 @@ from app.schemas.ocsf import (
     OcsfNormalizedPayload,
     OcsfObservable,
 )
+from app.services.fingerprint import compute_fingerprint_hash, sanitize_volatile_tokens
 
 SEVERITY_BASE_SCORES: dict[AlertSeverity, int] = {
     AlertSeverity.CRITICAL: 55,
@@ -50,14 +49,6 @@ NON_CORRELATABLE_VALUES: frozenset[str] = frozenset(
     }
 )
 
-_UUID_RE = re.compile(
-    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
-)
-_PID_RE = re.compile(r"(?i)\b(pid\s*[:=]\s*|\bpid\s+)\d+\b")
-_EPHEMERAL_PORT_RE = re.compile(
-    r"(?<=:)(?:102[5-9]|10[3-9]\d|1[1-9]\d{2}|[2-9]\d{3}|"
-    r"[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])\b"
-)
 _WS_RE = re.compile(r"\s+")
 
 
@@ -72,32 +63,16 @@ def _clean_text(value: Any, fallback: str = "") -> str:
     return text or fallback
 
 
-def sanitize_volatile_tokens(text: str) -> str:
-    """Replace volatile PIDs, UUIDs, and ephemeral ports for stable fingerprinting."""
-    cleaned = _UUID_RE.sub("<UUID>", text.strip().lower())
-    cleaned = _PID_RE.sub("pid=<PID>", cleaned)
-    cleaned = _EPHEMERAL_PORT_RE.sub("<EPHEMERAL_PORT>", cleaned)
-    return _WS_RE.sub(" ", cleaned).strip()
-
-
-def compute_fingerprint_hash(
-    *,
-    source_tool: SourceTool,
-    rule_id: str,
-    category: str,
-    title: str,
-    process_name: str | None = None,
-) -> str:
-    """Compute a deterministic 64-char SHA-256 fingerprint over canonical fields."""
-    canonical = {
-        "source_tool": source_tool.value,
-        "rule_id": sanitize_volatile_tokens(rule_id),
-        "category": sanitize_volatile_tokens(category),
-        "title": sanitize_volatile_tokens(title),
-        "process": sanitize_volatile_tokens(process_name) if process_name else "",
-    }
-    serialized = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+__all__ = [
+    "CORRELATABLE_ENTITY_TYPES",
+    "DEFAULT_UNKNOWN_ASSET_SCORE",
+    "NON_CORRELATABLE_VALUES",
+    "SEVERITY_BASE_SCORES",
+    "AlertNormalizer",
+    "build_entity",
+    "compute_fingerprint_hash",
+    "sanitize_volatile_tokens",
+]
 
 
 def _parse_timestamp(raw_value: Any) -> datetime:
