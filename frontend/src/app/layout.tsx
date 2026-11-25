@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import "@/app/globals.css";
 
 export const metadata: Metadata = {
-  title: "HUB SOAR — Triagem Unificada & Correlação Cross-Tool",
+  title: "Inunguis SOAR — Triagem Unificada & Correlação Cross-Tool",
   description:
     "Plataforma on-premise de triagem SOC, correlação QRadar/Trend Vision One/Wazuh e aprendizado contínuo.",
 };

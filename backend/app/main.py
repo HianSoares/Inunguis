@@ -46,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     application = FastAPI(
-        title=cfg.app_name,
+        title="Inunguis SOAR",
         version=cfg.app_version,
         docs_url=None if is_production else "/docs",
         redoc_url=None,

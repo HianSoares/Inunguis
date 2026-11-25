@@ -1,6 +1,6 @@
-# Guia Operacional de Deploy On-Premise & Checklist OWASP — HUB SOAR
+# Guia Operacional de Deploy On-Premise & Checklist OWASP — Inunguis SOAR
 
-Este documento descreve o procedimento padrão para implantar, operar e auditar o **HUB SOAR** integralmente em infraestrutura local (**100% On-Premise**), sem dependência de SaaS externo, serviços de LLM na nuvem ou envio de payloads para fora do perímetro corporativo.
+Este documento descreve o procedimento padrão para implantar, operar e auditar o **Inunguis SOAR** integralmente em infraestrutura local (**100% On-Premise**), sem dependência de SaaS externo, serviços de LLM na nuvem ou envio de payloads para fora do perímetro corporativo.
 
 ---
 
@@ -118,7 +118,7 @@ Mantenha o Docker Compose vinculado a `127.0.0.1` nas portas internas (`5432`, `
 
 ## 7. Checklist OWASP Top 10 (2021) & LGPD
 
-| Domínio | Controle Implementado no HUB SOAR | Evidência Técnica |
+| Domínio | Controle Implementado no Inunguis SOAR | Evidência Técnica |
 | :--- | :--- | :--- |
 | **A01 — Broken Access Control** | RBAC estrito *fail-closed* nas rotas de alertas, incidentes, entidades, auditoria, ingestão, regras e relatórios; header `X-User-Role` bloqueado em produção. | `backend/app/core/rbac.py`, routers `api/v1/*.py`, `test_learned_rules_api.py`, `test_auth_rbac_lgpd.py` |
 | **A02 — Cryptographic Failures** | Senhas com **Argon2id** (`Type.ID`), JWT HS256 sem chave default (`>= 32` chars obrigatórios), encadeamento **SHA-256** em `audit_logs`, TLS verificado (`verify=True`). | `backend/app/core/security.py`, `backend/app/services/audit_service.py` |

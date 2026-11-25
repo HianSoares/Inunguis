@@ -49,7 +49,7 @@ export function LoginForm() {
       const message =
         err instanceof ApiClientError
           ? err.message
-          : "Falha ao autenticar no HUB SOAR.";
+          : "Falha ao autenticar no Inunguis.";
       setErrorMessage(message);
     } finally {
       setIsSubmitting(false);
@@ -78,11 +78,10 @@ export function LoginForm() {
                 setProvider(opt.id);
                 setErrorMessage(null);
               }}
-              className={`rounded-md border py-2 font-semibold transition ${
-                provider === opt.id
+              className={`rounded-md border py-2 font-semibold transition ${provider === opt.id
                   ? "border-sky-400 bg-sky-500/20 text-sky-200"
                   : "border-soc-border bg-soc-bg text-soc-muted hover:text-white"
-              }`}
+                }`}
             >
               {opt.label}
             </button>
@@ -153,7 +152,7 @@ export function LoginForm() {
         disabled={isSubmitting}
         className="w-full rounded-md border border-emerald-500/50 bg-emerald-500/20 py-2.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:opacity-50"
       >
-        {isSubmitting ? "Autenticando..." : "Entrar no HUB SOAR"}
+        {isSubmitting ? "Autenticando..." : "Entrar no Inunguis"}
       </button>
     </form>
   );

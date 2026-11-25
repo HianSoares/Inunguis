@@ -10,7 +10,7 @@ export default function LoginPage() {
           <p className="text-xs font-semibold uppercase tracking-widest text-severity-low">
             SOC On-Premise • RBAC &amp; LGPD
           </p>
-          <h1 className="mt-1 text-2xl font-bold text-white">HUB SOAR</h1>
+          <h1 className="mt-1 text-2xl font-bold text-white">Inunguis</h1>
           <p className="mt-1 text-xs text-soc-muted">
             Autenticação Local (Argon2id/JWT), Active Directory / LDAP ou OIDC / SSO
           </p>

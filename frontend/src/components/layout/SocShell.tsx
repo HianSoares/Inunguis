@@ -47,7 +47,7 @@ export function SocShell({
             <p className="text-xs font-semibold uppercase tracking-widest text-severity-low">
               SOC On-Premise
             </p>
-            <h1 className="text-lg font-bold tracking-tight text-white">HUB SOAR</h1>
+            <h1 className="text-lg font-bold tracking-tight text-white">Inunguis</h1>
           </div>
           <span className="rounded border border-soc-border bg-soc-surfaceAlt px-2 py-0.5 text-xs font-medium text-soc-muted">
             v0.1.0
