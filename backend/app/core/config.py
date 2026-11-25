@@ -24,6 +24,22 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     lgpd_pii_masking_enabled: bool = True
+    raw_payload_retention_days: int = 180
+    auth_provider: Literal["local", "ldap", "oidc"] = "local"
+    auth_require_jwt: bool = False
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    jwt_access_token_expire_minutes: int = 30
+    jwt_refresh_token_expire_days: int = 7
+
+    ldap_url: str | None = None
+    ldap_base_dn: str | None = None
+    ldap_bind_dn: str | None = None
+    ldap_bind_password: SecretStr | None = None
+
+    oidc_issuer_url: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
+
     ingestion_mock_mode: bool = True
     ingestion_manual_sync_enabled: bool = True
     ingestion_poll_interval_seconds: int = 300
@@ -62,6 +78,11 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         """Parse comma-separated CORS origins into a clean list."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def effective_require_jwt(self) -> bool:
+        """Require Bearer JWT strictly in production or when explicitly enabled."""
+        return self.auth_require_jwt or self.app_env == "production"
 
 
 @lru_cache

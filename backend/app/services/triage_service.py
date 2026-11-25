@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
+from app.core.lgpd import mask_pii_payload
 from app.models.alert import Alert
 from app.models.enums import (
     AlertSeverity,
@@ -387,6 +389,8 @@ class TriageService:
             for row, username in history_rows
         ]
 
+        lgpd_enabled = get_settings().lgpd_pii_masking_enabled
+        masked_raw = mask_pii_payload(dict(alert.raw_payload), enabled=lgpd_enabled)
         return AlertDetailResponse(
             id=alert.id,
             source_tool=SourceTool(alert.source_tool),
@@ -418,7 +422,7 @@ class TriageService:
             mitre_tactics=list(alert.mitre_tactics),
             mitre_techniques=list(alert.mitre_techniques),
             normalized_ocsf=dict(alert.normalized_ocsf),
-            raw_payload=dict(alert.raw_payload),
+            raw_payload=dict(masked_raw) if isinstance(masked_raw, dict) else {},
             event_timestamp=alert.event_timestamp,
             ingested_at=alert.ingested_at,
             closed_at=alert.closed_at,

@@ -1,5 +1,6 @@
 import { extractApiErrorDetail } from "@/lib/alerts-api";
 import { ApiClientError, resolveApiBaseUrl } from "@/lib/api-client";
+import { getBearerAuthHeader } from "@/lib/auth-session";
 import type { SourceTool } from "@/types/alerts";
 import type {
   ApproveLearnedRulePayload,
@@ -126,6 +127,7 @@ async function requestRulesJson<T>(
   try {
     const headers: Record<string, string> = {
       Accept: "application/json",
+      ...getBearerAuthHeader(),
     };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";

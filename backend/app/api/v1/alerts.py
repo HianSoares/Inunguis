@@ -5,8 +5,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from app.api.health import get_db_manager
+from app.api.health import get_db_manager, get_redis_manager
+from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
+from app.core.rbac import (
+    ALL_SOC_ROLES,
+    enforce_endpoint_rbac,
+    resolve_actor_for_session,
+)
+from app.core.redis import RedisManager
 from app.models.enums import AlertSeverity, AlertStatus, QueueType, SourceTool
 from app.schemas.alert import (
     AlertDetailResponse,
@@ -32,7 +39,10 @@ router = APIRouter(prefix="/alerts", tags=["alerts"])
 
 @router.get("", response_model=AlertListResponse, summary="List prioritized alerts inbox")
 async def list_alerts(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
     queue_type: QueueType | None = None,
     severity: AlertSeverity | None = None,
     source_tool: SourceTool | None = None,
@@ -49,6 +59,13 @@ async def list_alerts(
         )
 
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
         service = TriageService(session)
         return await service.list_alerts(
             queue_type=queue_type,
@@ -72,7 +89,10 @@ async def list_alerts(
     summary="List alerts routed to the expected_baseline queue with TTL metadata",
 )
 async def list_expected_baseline_alerts(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
     severity: AlertSeverity | None = None,
     source_tool: SourceTool | None = None,
     status_filter: Annotated[AlertStatus | None, Query(alias="status")] = None,
@@ -88,6 +108,13 @@ async def list_expected_baseline_alerts(
         )
 
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
         service = TriageService(session)
         return await service.list_alerts(
             queue_type=QueueType.EXPECTED_BASELINE,
@@ -108,7 +135,10 @@ async def list_expected_baseline_alerts(
 @router.get("/{alert_id}", response_model=AlertDetailResponse, summary="Get alert full details")
 async def get_alert_detail(
     alert_id: uuid.UUID,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
 ) -> AlertDetailResponse:
     """Retrieve complete alert details including normalized OCSF, entities, and history."""
     if not db_manager.is_configured:
@@ -118,6 +148,13 @@ async def get_alert_detail(
         )
 
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
         service = TriageService(session)
         try:
             return await service.get_alert_detail(alert_id)
@@ -142,7 +179,9 @@ async def triage_alert(
     alert_id: uuid.UUID,
     payload: TriageRequest,
     request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
 ) -> TriageResponse:
     """Apply claim, close, reopen, or escalate workflow transition with audit trail."""
     if not db_manager.is_configured:
@@ -153,9 +192,25 @@ async def triage_alert(
 
     source_ip = request.client.host if request.client is not None else None
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
+        effective_payload = (
+            payload.model_copy(update={"analyst_id": actor.user_id})
+            if payload.analyst_id is None and actor.is_jwt_authenticated
+            else payload
+        )
         service = TriageService(session)
         try:
-            return await service.triage_alert(alert_id, payload, source_ip=source_ip)
+            return await service.triage_alert(
+                alert_id,
+                effective_payload,
+                source_ip=source_ip,
+            )
         except (AlertNotFoundError, AnalystNotFoundError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -182,7 +237,9 @@ async def reopen_alert(
     alert_id: uuid.UUID,
     payload: ReopenAlertRequest,
     request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
 ) -> TriageResponse:
     """Move alert back to triage queue, clear Layer 1 suppression, and audit action."""
     if not db_manager.is_configured:
@@ -193,9 +250,25 @@ async def reopen_alert(
 
     source_ip = request.client.host if request.client is not None else None
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
+        effective_payload = (
+            payload.model_copy(update={"analyst_id": actor.user_id})
+            if payload.analyst_id is None and actor.is_jwt_authenticated
+            else payload
+        )
         service = TriageService(session)
         try:
-            return await service.reopen_alert(alert_id, payload, source_ip=source_ip)
+            return await service.reopen_alert(
+                alert_id,
+                effective_payload,
+                source_ip=source_ip,
+            )
         except (AlertNotFoundError, AnalystNotFoundError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -220,7 +293,10 @@ async def reopen_alert(
 )
 async def get_similar_alerts(
     alert_id: uuid.UUID,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
     min_similarity: Annotated[float, Query(ge=0.0, le=1.0)] = 0.5,
 ) -> SimilarAlertsResponse:
@@ -232,6 +308,13 @@ async def get_similar_alerts(
         )
 
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
         service = Layer2LearningService(session)
         try:
             return await service.get_similar_alerts(

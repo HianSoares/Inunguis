@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { SessionBadge } from "@/components/layout/SessionBadge";
+
 type ActivePath =
   | "/"
   | "/inbox"
@@ -99,10 +101,13 @@ export function SocShell({
             <h2 className="text-base font-semibold text-white">{title}</h2>
             <p className="text-xs text-soc-muted">{subtitle}</p>
           </div>
-          <span className="inline-flex items-center gap-2 rounded-full border border-soc-border bg-soc-surfaceAlt px-3 py-1 text-xs text-soc-muted">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            Execução 100% On-Premise
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-soc-border bg-soc-surfaceAlt px-3 py-1 text-xs text-soc-muted">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Execução 100% On-Premise
+            </span>
+            <SessionBadge />
+          </div>
         </header>
 
         <main className="flex-1 p-6">{children}</main>

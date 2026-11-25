@@ -3,10 +3,17 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from app.api.health import get_db_manager
+from app.api.health import get_db_manager, get_redis_manager
+from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
+from app.core.rbac import (
+    AUDIT_READ_ROLES,
+    enforce_endpoint_rbac,
+    resolve_actor_for_session,
+)
+from app.core.redis import RedisManager
 from app.models.enums import AuditActorType
 from app.schemas.audit import AuditChainVerificationResponse, AuditLogListResponse
 from app.services.audit_service import AuditService
@@ -16,7 +23,10 @@ router = APIRouter(prefix="/audit-logs", tags=["audit"])
 
 @router.get("", response_model=AuditLogListResponse, summary="List immutable audit log entries")
 async def list_audit_logs(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
     action: Annotated[str | None, Query(max_length=100)] = None,
     target_type: Annotated[str | None, Query(max_length=64)] = None,
     target_id: Annotated[str | None, Query(max_length=128)] = None,
@@ -34,6 +44,13 @@ async def list_audit_logs(
         )
 
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, AUDIT_READ_ROLES)
         service = AuditService(session)
         return await service.list_logs(
             action=action,
@@ -58,7 +75,10 @@ async def list_audit_logs(
     summary="Verify SHA-256 hash-chain integrity of audit_logs",
 )
 async def verify_audit_logs(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
 ) -> AuditChainVerificationResponse:
     """Verify sequence continuity, prev_hash links, and SHA-256 digests."""
     if not db_manager.is_configured:
@@ -68,6 +88,13 @@ async def verify_audit_logs(
         )
 
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, AUDIT_READ_ROLES)
         service = AuditService(session)
         return await service.verify_chain()
 

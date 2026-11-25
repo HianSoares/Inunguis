@@ -1,4 +1,5 @@
 import { ApiClientError, resolveApiBaseUrl } from "@/lib/api-client";
+import { getBearerAuthHeader } from "@/lib/auth-session";
 import type {
   AlertDetail,
   AlertEntitySummary,
@@ -274,6 +275,7 @@ async function requestJson<T>(
   try {
     const headers: Record<string, string> = {
       Accept: "application/json",
+      ...getBearerAuthHeader(),
     };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";

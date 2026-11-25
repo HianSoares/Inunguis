@@ -1,5 +1,6 @@
 import { extractApiErrorDetail } from "@/lib/alerts-api";
 import { ApiClientError, resolveApiBaseUrl } from "@/lib/api-client";
+import { getBearerAuthHeader } from "@/lib/auth-session";
 import type { SourceTool } from "@/types/alerts";
 import type {
   SourceTuningSummary,
@@ -133,7 +134,10 @@ export async function fetchTuningReport(
   try {
     const response = await fetch(`${baseUrl}/api/v1/reports/tuning?${queryString}`, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json",
+        ...getBearerAuthHeader(),
+      },
       cache: "no-store",
       signal: timeoutController.signal,
     });
@@ -180,6 +184,9 @@ export async function downloadTuningReportExport(
   const queryString = buildTuningQueryString(query, format);
   const response = await fetch(`${baseUrl}/api/v1/reports/tuning?${queryString}`, {
     method: "GET",
+    headers: {
+      ...getBearerAuthHeader(),
+    },
     cache: "no-store",
   });
 

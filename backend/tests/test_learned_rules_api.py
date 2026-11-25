@@ -216,7 +216,7 @@ async def test_rbac_blocks_n1_and_production_header_spoof_with_403(
                 )
             ).status_code == 403
 
-        # Production environment rejects X-User-Role header escalation attempts.
+        # Production requires Bearer JWT first (401 without token) and ignores X-User-Role.
         app_prod = create_app(
             settings=Settings(
                 _env_file=None,
@@ -233,7 +233,7 @@ async def test_rbac_blocks_n1_and_production_header_spoof_with_403(
                 json={"ttl_days": 30},
                 headers={"X-User-Role": "admin"},
             )
-            assert r_spoof.status_code == 403
+            assert r_spoof.status_code == 401
     finally:
         await engine.dispose()
 

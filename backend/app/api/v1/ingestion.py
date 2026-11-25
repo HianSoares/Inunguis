@@ -3,11 +3,16 @@
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from app.api.health import get_db_manager, get_redis_manager
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
+from app.core.rbac import (
+    INGESTION_ADMIN_ROLES,
+    enforce_endpoint_rbac,
+    resolve_actor_for_session,
+)
 from app.core.redis import RedisManager
 from app.schemas.ingestion import SyncRequest, SyncResponse
 from app.services.ingestion_service import IngestionService
@@ -39,6 +44,7 @@ def _has_broker_configured(settings: Settings) -> bool:
 )
 async def trigger_ingestion_sync(
     payload: SyncRequest,
+    request: Request,
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
@@ -57,6 +63,16 @@ async def trigger_ingestion_sync(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Celery broker is not configured.",
             )
+        if db_manager.is_configured:
+            async for session in db_manager.get_session():
+                actor = await resolve_actor_for_session(
+                    request,
+                    session,
+                    settings,
+                    redis_client=redis_manager.client,
+                )
+                enforce_endpoint_rbac(actor, settings, INGESTION_ADMIN_ROLES)
+                break
         source_values = [s.value for s in payload.sources] if payload.sources else None
         try:
             task = poll_connectors_task.delay(sources=source_values)
@@ -81,6 +97,13 @@ async def trigger_ingestion_sync(
         )
 
     async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, INGESTION_ADMIN_ROLES)
         service = IngestionService(
             session=session,
             settings=settings,
