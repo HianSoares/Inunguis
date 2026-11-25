@@ -34,6 +34,11 @@ class RedisManager:
         """Return True when a Redis client is initialized."""
         return self._client is not None
 
+    @property
+    def client(self) -> Redis | None:
+        """Expose the underlying async Redis client when configured."""
+        return self._client
+
     async def ping(self, timeout_seconds: float = 3.0) -> bool:
         """Ping Redis within timeout_seconds and return health status."""
         client = self._client

@@ -5,6 +5,7 @@ from typing import Any
 
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
+from app.core.redis import RedisManager
 from app.models.enums import SourceTool
 from app.schemas.ingestion import SyncResponse
 from app.services.ingestion_service import IngestionService
@@ -22,11 +23,17 @@ async def run_ingestion_cycle(
     if not db_manager.is_configured:
         raise RuntimeError("DATABASE_URL must be configured to run ingestion worker.")
 
+    redis_manager = RedisManager(cfg)
     try:
         async for session in db_manager.get_session():
-            service = IngestionService(session=session, settings=cfg)
+            service = IngestionService(
+                session=session,
+                settings=cfg,
+                redis_client=redis_manager.client,
+            )
             return await service.sync(sources=sources)
     finally:
+        await redis_manager.close()
         await db_manager.dispose()
 
     raise RuntimeError("Failed to obtain database session for ingestion cycle.")

@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     ingestion_mock_mode: bool = True
     ingestion_manual_sync_enabled: bool = True
     ingestion_poll_interval_seconds: int = 300
+    spike_window_minutes: int = 60
     connector_http_timeout_seconds: float = 15.0
     connector_tls_verify: bool = True
     custom_ca_bundle_path: str | None = None

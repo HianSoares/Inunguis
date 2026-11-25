@@ -23,6 +23,7 @@ from app.repositories.learned_rule_repo import LearnedRuleRepository
 from app.services.audit_service import AuditService
 from app.services.fingerprint import build_pattern_summary
 from app.services.risk_score import RiskScoreService
+from app.services.spike_detector import SpikeDetectorService
 
 ALLOWED_TTL_DAYS: frozenset[int] = frozenset({30, 60, 90})
 LAYER1_HISTORICAL_FACTOR = 30
@@ -67,6 +68,7 @@ class Layer1MatchResult:
     historical_factor_score: int
     queue_type: QueueType
     risk_score: int
+    spike_detected: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,12 +91,14 @@ class Layer1LearningService:
         *,
         risk_service: RiskScoreService | None = None,
         audit_service: AuditService | None = None,
+        spike_detector: SpikeDetectorService | None = None,
     ) -> None:
         self._session = session
         self._repo = LearnedRuleRepository(session)
         self._alert_repo = AlertRepository(session)
         self._risk_service = risk_service or RiskScoreService()
         self._audit_service = audit_service or AuditService(session)
+        self._spike_detector = spike_detector
 
     async def create_rule(
         self,
@@ -210,6 +214,56 @@ class Layer1LearningService:
                 queue_type=QueueType(alert.queue_type),
                 risk_score=alert.risk_score,
             )
+
+        if self._spike_detector is not None:
+            spike_res = await self._spike_detector.record_and_evaluate(
+                fingerprint_hash=alert.fingerprint_hash,
+                event_id=str(alert.id),
+                baseline_count_per_hour=rule.baseline_count_per_hour,
+                spike_multiplier=rule.spike_multiplier,
+                spike_min_absolute=rule.spike_min_absolute,
+                event_time=now,
+            )
+            if spike_res.is_spike:
+                forced_score = self._risk_service.recalculate_from_components(
+                    base_severity_score=alert.base_severity_score,
+                    asset_criticality_score=alert.asset_criticality_score,
+                    correlation_bonus_score=alert.correlation_bonus_score,
+                    historical_factor_score=0,
+                    spike_detected=True,
+                )
+                alert.spike_detected = True
+                alert.matched_rule_id = None
+                alert.historical_factor_score = 0
+                alert.queue_type = QueueType.TRIAGE.value
+                alert.risk_score = forced_score
+                await self._session.flush()
+                await self._repo.increment_spike_count(rule.id)
+                await self._audit_service.record_event(
+                    actor_type=AuditActorType.SYSTEM,
+                    action="spike.detected",
+                    target_type="alert",
+                    target_id=str(alert.id),
+                    details={
+                        "rule_id": str(rule.id),
+                        "fingerprint_hash": alert.fingerprint_hash,
+                        "observed_count": spike_res.observed_count,
+                        "threshold": str(spike_res.threshold),
+                        "window_minutes": spike_res.window_minutes,
+                        "forced_risk_score": forced_score,
+                        "queue_type": QueueType.TRIAGE.value,
+                    },
+                    created_at=now,
+                )
+                return Layer1MatchResult(
+                    matched=False,
+                    rule_id=rule.id,
+                    rule_name=rule.rule_name,
+                    historical_factor_score=0,
+                    queue_type=QueueType.TRIAGE,
+                    risk_score=forced_score,
+                    spike_detected=True,
+                )
 
         new_risk_score = self._risk_service.recalculate_from_components(
             base_severity_score=alert.base_severity_score,

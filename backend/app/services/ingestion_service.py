@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 import structlog
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connectors import BaseConnector, ConnectorError, build_connectors
@@ -11,6 +12,7 @@ from app.models.enums import SourceTool
 from app.repositories import AlertRepository
 from app.schemas.ingestion import SourceSyncSummary, SyncResponse
 from app.services.learning_layer1 import Layer1LearningService
+from app.services.spike_detector import SpikeDetectorService
 
 logger = structlog.get_logger(__name__)
 
@@ -24,6 +26,8 @@ class IngestionService:
         session: AsyncSession,
         settings: Settings,
         connectors: Sequence[BaseConnector] | None = None,
+        redis_client: Redis | None = None,
+        spike_detector: SpikeDetectorService | None = None,
     ) -> None:
         self._session = session
         self._settings = settings
@@ -31,7 +35,16 @@ class IngestionService:
             list(connectors) if connectors is not None else build_connectors(settings)
         )
         self._repo = AlertRepository(session)
-        self._learning_layer1 = Layer1LearningService(session)
+        resolved_detector = spike_detector
+        if resolved_detector is None and redis_client is not None:
+            resolved_detector = SpikeDetectorService(
+                redis_client=redis_client,
+                window_minutes=settings.spike_window_minutes,
+            )
+        self._learning_layer1 = Layer1LearningService(
+            session,
+            spike_detector=resolved_detector,
+        )
 
     async def sync(self, sources: list[SourceTool] | None = None) -> SyncResponse:
         """Execute ingestion across selected connectors, isolating per-source failures."""

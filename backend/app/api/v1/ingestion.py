@@ -5,9 +5,10 @@ from typing import Annotated
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
-from app.api.health import get_db_manager
+from app.api.health import get_db_manager, get_redis_manager
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
+from app.core.redis import RedisManager
 from app.schemas.ingestion import SyncRequest, SyncResponse
 from app.services.ingestion_service import IngestionService
 from app.workers.tasks_ingestion import poll_connectors_task
@@ -41,6 +42,7 @@ async def trigger_ingestion_sync(
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
     db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
 ) -> SyncResponse:
     """Trigger SIEM/EDR/XDR ingestion synchronously or via Celery worker."""
     if not settings.ingestion_manual_sync_enabled:
@@ -79,7 +81,11 @@ async def trigger_ingestion_sync(
         )
 
     async for session in db_manager.get_session():
-        service = IngestionService(session=session, settings=settings)
+        service = IngestionService(
+            session=session,
+            settings=settings,
+            redis_client=redis_manager.client,
+        )
         result = await service.sync(sources=payload.sources)
         response.status_code = status.HTTP_200_OK
         return result

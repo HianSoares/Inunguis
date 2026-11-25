@@ -86,6 +86,18 @@ class LearnedRuleRepository:
         )
         await self._session.execute(stmt)
 
+    async def increment_spike_count(self, rule_id: uuid.UUID) -> None:
+        """Atomically increment spike_count when a baseline rule suffers a spike breach."""
+        stmt = (
+            update(LearnedRule)
+            .where(LearnedRule.id == rule_id)
+            .values(
+                spike_count=LearnedRule.spike_count + 1,
+                updated_at=func.now(),
+            )
+        )
+        await self._session.execute(stmt)
+
     async def get_recent_closure_stats(
         self,
         fingerprint_hash: str,
