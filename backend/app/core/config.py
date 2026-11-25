@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 30
     jwt_refresh_token_expire_days: int = 7
 
+    rate_limit_enabled: bool = True
+    rate_limit_login_per_minute: int = 10
+    rate_limit_sensitive_per_minute: int = 30
+    rate_limit_window_seconds: int = 60
+
     ldap_url: str | None = None
     ldap_base_dn: str | None = None
     ldap_bind_dn: str | None = None

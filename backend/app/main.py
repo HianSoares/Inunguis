@@ -10,6 +10,11 @@ from app.api.health import router as health_router
 from app.api.v1 import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.database import DatabaseManager
+from app.core.hardening import (
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    validate_cors_origins,
+)
 from app.core.logging import configure_logging
 from app.core.middleware import CorrelationIdMiddleware
 from app.core.redis import RedisManager
@@ -35,6 +40,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(cfg.log_level)
 
     is_production = cfg.app_env == "production"
+    allowed_origins = validate_cors_origins(
+        cfg.cors_origins_list,
+        is_production=is_production,
+    )
 
     application = FastAPI(
         title=cfg.app_name,
@@ -50,7 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=cfg.cors_origins_list,
+        allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
@@ -60,6 +69,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "X-Actor-Id",
             "X-User-Role",
         ],
+    )
+    if cfg.rate_limit_enabled:
+        application.add_middleware(
+            RateLimitMiddleware,
+            login_limit=cfg.rate_limit_login_per_minute,
+            sensitive_limit=cfg.rate_limit_sensitive_per_minute,
+            window_seconds=cfg.rate_limit_window_seconds,
+        )
+    application.add_middleware(
+        SecurityHeadersMiddleware,
+        is_production=is_production,
     )
     application.add_middleware(CorrelationIdMiddleware)
 

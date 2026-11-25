@@ -20,8 +20,8 @@
 | Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `4 / 4` | `100%` |
 | Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `4 / 4` | `100%` |
 | Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `4 / 4` | `100%` |
-| Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `3 / 4` | `75%` |
-| **Total** | **HUB SOAR MVP Completo** | **`23 / 24`** | **`96%`** |
+| Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `4 / 4` | `100%` |
+| **Total** | **HUB SOAR MVP Completo** | **`24 / 24`** | **`100%`** |
 
 ---
 
@@ -52,4 +52,4 @@
 | `T-21` | API e Frontend de Governança de Regras Aprendidas | Sprint 6 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-06 validados (RBAC fail-closed 403 para N1 e em production, /api/v1/learned-rules approve/renew 30-60-90d, spike-config e revoke com auditoria SHA-256 em audit_logs, tela /rules no Next.js, 111/111 pytest em PG16+Redis, ruff, mypy strict, typecheck, eslint e next build OK). |
 | `T-22` | Relatório de Tuning na Origem (QRadar, Trend Vision One e Wazuh) | Sprint 6 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-06 validados (ReportRepository, TuningReportService com economia estimada e neutralização anti-CSV Formula Injection =/+/-/@/tab/CR, GET /api/v1/reports/tuning JSON/CSV com nosniff, tela /reports/tuning, 124/124 pytest em PG16+Redis, ruff, mypy strict, typecheck, eslint e next build OK). |
 | `T-23` | Autenticação (Local Argon2id/JWT + AD/LDAP + OIDC/SSO), RBAC e LGPD | Sprint 6 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-07 validados (Argon2id + JWT com rotação e revogação Redis, adaptadores Local/AD-LDAP/OIDC-SSO offline, /api/v1/auth/* auditado em audit_logs, RBAC global nos routers com HTTP 401/403, LGPD mask_pii_payload em logs e raw_payload, tela /login + SessionBadge, 128/128 pytest em PG16+Redis, ruff, mypy strict, typecheck, eslint e next build OK). |
-| `T-24` | Hardening Final AppSec, OWASP Checklist e Guia de Deploy On-Premise | Sprint 6 | `[ ] Pendente` | — | Depende de `T-18`, `T-20`, `T-22`, `T-23`. |
+| `T-24` | Hardening Final AppSec, OWASP Checklist e Guia de Deploy On-Premise | Sprint 6 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-06 validados (SecurityHeadersMiddleware + HSTS prod + CSP Next.js, RateLimitMiddleware 429 + Retry-After, CORS estrito, pip check OK, npm audit --omit=dev registrado em next/postcss, docs/DEPLOY-ON-PREMISE.md com Checklist OWASP Top 10/LGPD, 131/131 pytest em PG16+Redis sem warnings, ruff, mypy strict, typecheck, eslint e next build OK). |
