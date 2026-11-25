@@ -19,9 +19,9 @@
 | Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `4 / 4` | `100%` |
 | Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `4 / 4` | `100%` |
 | Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `4 / 4` | `100%` |
-| Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `2 / 4` | `50%` |
+| Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `3 / 4` | `75%` |
 | Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `0 / 4` | `0%` |
-| **Total** | **HUB SOAR MVP Completo** | **`18 / 24`** | **`75%`** |
+| **Total** | **HUB SOAR MVP Completo** | **`19 / 24`** | **`79%`** |
 
 ---
 
@@ -47,7 +47,7 @@
 | `T-16` | Frontend — Fila "Comportamento Esperado", Indicadores de TTL e Alertas de Spike | Sprint 4 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (rota /expected via GET /api/v1/alerts/expected, TtlRemainingBadge com contagem de dias, ReopenAlertModal via POST /reopen, SpikeAlertBanner e destaque vermelho na Inbox e Detalhe, typecheck, eslint max-warnings=0 e next build OK). |
 | `T-17` | Motor de Correlação Cross-Tool no Worker | Sprint 5 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (CorrelationService com janela 60m, lock transacional pg_advisory_xact_lock, allowlist is_correlatable, merge de incidentes com incident.merged, recálculo de Bônus de Correlação + risk_score_max em PG16 concorrente, 100/100 pytest, ruff e mypy strict OK). |
 | `T-18` | API e Frontend de Incidentes Correlacionados | Sprint 5 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (GET/POST /api/v1/incidents com timeline cronológica multi-ferramenta, shared_entities e propagação de triagem + auditoria SHA-256 no PG16, frontend /incidents e /incidents/[id], 102/102 pytest, ruff, mypy strict, typecheck, eslint e next build OK). |
-| `T-19` | Motor de Aprendizado Camada 2 Vetorial (`pgvector` + Embeddings Locais) | Sprint 5 | `[ ] Pendente` | — | Depende de `T-05`, `T-14`. |
+| `T-19` | Motor de Aprendizado Camada 2 Vetorial (`pgvector` + Embeddings Locais) | Sprint 5 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-06 validados (EmbeddingService 384d 100% on-premise, EmbeddingRepository HNSW cosine no pgvector, redução suave +15/-15 sem suprimir triage e com bloqueio por TP, reindexação pós-fechamento, GET /api/v1/alerts/{id}/similar, 108/108 pytest sem warnings, ruff e mypy strict OK). |
 | `T-20` | Frontend — Painel "Memória do SOC" no Detalhe do Alerta | Sprint 5 | `[ ] Pendente` | — | Depende de `T-16`, `T-19`. |
 | `T-21` | API e Frontend de Governança de Regras Aprendidas | Sprint 6 | `[ ] Pendente` | — | Depende de `T-15`, `T-16`. |
 | `T-22` | Relatório de Tuning na Origem (QRadar, Trend Vision One e Wazuh) | Sprint 6 | `[ ] Pendente` | — | Depende de `T-15`, `T-21`. |

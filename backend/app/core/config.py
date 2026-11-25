@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     ttl_expiration_interval_seconds: int = 3600
     correlation_window_minutes: int = 60
     spike_window_minutes: int = 60
+    embedding_backend: Literal["local_hash", "sentence_transformers"] = "local_hash"
+    embedding_model_name: str = "local-hash-384"
+    embedding_dimension: int = 384
+    layer2_similarity_threshold: float = 0.88
+    layer2_min_similar_cases: int = 3
     connector_http_timeout_seconds: float = 15.0
     connector_tls_verify: bool = True
     custom_ca_bundle_path: str | None = None

@@ -243,7 +243,9 @@ async def test_recurring_benign_closures_propose_pending_rule_and_do_not_auto_ro
                 )
             ).scalar_one()
             assert persisted.queue_type == QueueType.TRIAGE.value
-            assert persisted.historical_factor_score == 0
+            # Layer 1 rule is still pending_approval (must NOT apply -30 or auto-route),
+            # while Layer 2 semantic memory safely applies soft -15 in active triage.
+            assert persisted.historical_factor_score == 15
             assert persisted.matched_rule_id is None
     finally:
         await engine.dispose()

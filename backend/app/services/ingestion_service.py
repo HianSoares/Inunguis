@@ -13,6 +13,7 @@ from app.repositories import AlertRepository
 from app.schemas.ingestion import SourceSyncSummary, SyncResponse
 from app.services.correlation import CorrelationService
 from app.services.learning_layer1 import Layer1LearningService
+from app.services.learning_layer2 import Layer2LearningService
 from app.services.spike_detector import SpikeDetectorService
 
 logger = structlog.get_logger(__name__)
@@ -46,6 +47,11 @@ class IngestionService:
             session,
             spike_detector=resolved_detector,
         )
+        self._learning_layer2 = Layer2LearningService(
+            session,
+            similarity_threshold=settings.layer2_similarity_threshold,
+            min_similar_cases=settings.layer2_min_similar_cases,
+        )
         self._correlation_service = CorrelationService(
             session,
             window_minutes=settings.correlation_window_minutes,
@@ -73,6 +79,9 @@ class IngestionService:
                         alert_id = getattr(result, "alert_id", None)
                         if alert_id is not None:
                             await self._learning_layer1.evaluate_alert_by_id(alert_id)
+                            await self._learning_layer2.evaluate_and_index_ingested_alert(
+                                alert_id
+                            )
                             await self._correlation_service.correlate_alert(alert_id)
                         created += 1
                     else:

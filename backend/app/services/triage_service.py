@@ -33,6 +33,7 @@ from app.schemas.alert import (
 )
 from app.services.audit_service import AuditService
 from app.services.learning_layer1 import Layer1LearningService
+from app.services.learning_layer2 import Layer2LearningService
 from app.services.risk_score import RiskScoreService
 
 
@@ -61,6 +62,10 @@ class TriageService:
             session,
             risk_service=self._risk_service,
             audit_service=self._audit_service,
+        )
+        self._learning_layer2 = Layer2LearningService(
+            session,
+            risk_service=self._risk_service,
         )
 
     @staticmethod
@@ -223,6 +228,12 @@ class TriageService:
                 classification=payload.classification,
                 justification=payload.justification,
                 now=now,
+            )
+        if payload.action == TriageAction.CLOSE and payload.classification is not None:
+            await self._learning_layer2.reindex_after_closure(
+                alert=alert,
+                classification=payload.classification,
+                justification=payload.justification,
             )
         await self._session.commit()
 

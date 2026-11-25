@@ -12,8 +12,13 @@ from app.schemas.alert import (
     AlertDetailResponse,
     AlertListResponse,
     ReopenAlertRequest,
+    SimilarAlertsResponse,
     TriageRequest,
     TriageResponse,
+)
+from app.services.learning_layer2 import (
+    Layer2AlertNotFoundError,
+    Layer2LearningService,
 )
 from app.services.triage_service import (
     AlertNotFoundError,
@@ -199,6 +204,44 @@ async def reopen_alert(
         except InvalidTriageTransitionError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
+@router.get(
+    "/{alert_id}/similar",
+    response_model=SimilarAlertsResponse,
+    summary="List historically triaged similar alerts (Layer 2 SOC Memory)",
+)
+async def get_similar_alerts(
+    alert_id: uuid.UUID,
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    limit: Annotated[int, Query(ge=1, le=20)] = 5,
+    min_similarity: Annotated[float, Query(ge=0.0, le=1.0)] = 0.5,
+) -> SimilarAlertsResponse:
+    """Query Top-K closed alerts by pgvector cosine similarity with justifications."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = Layer2LearningService(session)
+        try:
+            return await service.get_similar_alerts(
+                alert_id,
+                limit=limit,
+                min_similarity=min_similarity,
+            )
+        except Layer2AlertNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
                 detail=str(exc),
             ) from exc
 

@@ -145,3 +145,33 @@ class TriageResponse(BaseModel):
 
     alert: AlertDetailResponse
     triage_entry: TriageHistoryItem
+
+
+class SimilarAlertItem(BaseModel):
+    """Historical triaged alert returned by the Layer 2 SOC memory endpoint."""
+
+    alert_id: uuid.UUID
+    external_alert_id: str
+    source_tool: SourceTool
+    title: str
+    category: str
+    severity: AlertSeverity
+    risk_score: int
+    similarity_score: float
+    classification: TriageClassification
+    justification: str
+    analyst_username: str | None = None
+    analyst_display_name: str | None = None
+    triaged_at: datetime
+    event_timestamp: datetime
+
+
+class SimilarAlertsResponse(BaseModel):
+    """SOC semantic memory response listing similar historically triaged cases."""
+
+    alert_id: uuid.UUID
+    model_name: str
+    items: list[SimilarAlertItem] = Field(default_factory=list)
+    total: int
+    layer2_soft_reduction_eligible: bool
+    matching_benign_count: int
