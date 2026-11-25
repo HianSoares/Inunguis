@@ -6,6 +6,7 @@ from app.repositories.embedding_repo import EmbeddingRepository
 from app.repositories.entity_repo import EntityRepository
 from app.repositories.incident_repo import IncidentRepository
 from app.repositories.learned_rule_repo import LearnedRuleRepository
+from app.repositories.report_repo import ReportRepository
 
 __all__ = [
     "AlertRepository",
@@ -14,4 +15,5 @@ __all__ = [
     "EntityRepository",
     "IncidentRepository",
     "LearnedRuleRepository",
+    "ReportRepository",
 ]
