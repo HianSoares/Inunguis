@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-type ActivePath = "/" | "/inbox" | "/expected" | "/incidents";
+type ActivePath = "/" | "/inbox" | "/expected" | "/incidents" | "/rules";
 
 interface NavItem {
   label: string;
@@ -14,7 +14,8 @@ const NAV_ITEMS: readonly NavItem[] = [
   { label: "Inbox de Triagem", href: "/inbox", badge: "Ativo" },
   { label: "Comportamento Esperado", href: "/expected", badge: "Ativo" },
   { label: "Incidentes Cross-Tool", href: "/incidents", badge: "Ativo" },
-  { label: "Regras & Tuning", href: null, badge: "Sprint 6" },
+  { label: "Regras Aprendidas", href: "/rules", badge: "Ativo" },
+  { label: "Tuning na Origem", href: null, badge: "Sprint 6" },
 ];
 
 interface SocShellProps {

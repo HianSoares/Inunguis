@@ -7,6 +7,7 @@ from app.api.v1.audit import router as audit_router
 from app.api.v1.entities import router as entities_router
 from app.api.v1.incidents import router as incidents_router
 from app.api.v1.ingestion import router as ingestion_router
+from app.api.v1.learned_rules import router as learned_rules_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
 api_v1_router.include_router(alerts_router)
@@ -14,3 +15,4 @@ api_v1_router.include_router(audit_router)
 api_v1_router.include_router(incidents_router)
 api_v1_router.include_router(ingestion_router)
 api_v1_router.include_router(entities_router)
+api_v1_router.include_router(learned_rules_router)

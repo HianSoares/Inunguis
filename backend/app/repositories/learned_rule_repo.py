@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -13,10 +13,17 @@ from app.models import (
     LearnedRule,
     LearnedRuleStatus,
     RuleClassification,
+    SourceTool,
     TriageAction,
     TriageClassification,
     TriageHistory,
+    User,
 )
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcard characters so search input is treated literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,3 +181,73 @@ class LearnedRuleRepository:
             dominant_classification=dominant,
             has_recent_true_positive=has_tp,
         )
+
+    async def list_rules(
+        self,
+        *,
+        status: LearnedRuleStatus | None = None,
+        source_tool: SourceTool | None = None,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[LearnedRule], int, dict[str, int]]:
+        """List learned rules with filters, pending-first ordering, and status counts."""
+        conditions = []
+        if status is not None:
+            conditions.append(LearnedRule.status == status.value)
+        if source_tool is not None:
+            conditions.append(LearnedRule.source_tool == source_tool.value)
+        if search is not None and search.strip():
+            escaped = _escape_like(search.strip())
+            pattern = f"%{escaped}%"
+            conditions.append(
+                or_(
+                    LearnedRule.rule_name.ilike(pattern, escape="\\"),
+                    LearnedRule.fingerprint_hash.ilike(pattern, escape="\\"),
+                )
+            )
+
+        status_priority = case(
+            (LearnedRule.status == LearnedRuleStatus.PENDING_APPROVAL.value, 0),
+            (LearnedRule.status == LearnedRuleStatus.ACTIVE.value, 1),
+            (LearnedRule.status == LearnedRuleStatus.EXPIRED.value, 2),
+            else_=3,
+        )
+
+        count_stmt = select(func.count(LearnedRule.id)).where(*conditions)
+        total = int((await self._session.execute(count_stmt)).scalar_one())
+
+        rows_stmt = (
+            select(LearnedRule)
+            .where(*conditions)
+            .order_by(
+                status_priority.asc(),
+                LearnedRule.updated_at.desc(),
+                LearnedRule.created_at.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        items = list((await self._session.scalars(rows_stmt)).all())
+
+        status_counts_stmt = select(
+            LearnedRule.status,
+            func.count(LearnedRule.id),
+        ).group_by(LearnedRule.status)
+        counts: dict[str, int] = {member.value: 0 for member in LearnedRuleStatus}
+        for row_status, row_count in (await self._session.execute(status_counts_stmt)).all():
+            counts[str(row_status)] = int(row_count)
+
+        return items, total, counts
+
+    async def get_usernames_by_ids(
+        self,
+        user_ids: Sequence[uuid.UUID],
+    ) -> dict[uuid.UUID, str]:
+        """Resolve user UUIDs to usernames in a single query."""
+        unique_ids = list(set(user_ids))
+        if not unique_ids:
+            return {}
+        stmt = select(User.id, User.username).where(User.id.in_(unique_ids))
+        rows = (await self._session.execute(stmt)).all()
+        return {row[0]: str(row[1]) for row in rows}
