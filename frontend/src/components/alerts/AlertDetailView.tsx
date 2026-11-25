@@ -13,10 +13,15 @@ import {
   SeverityBadge,
   SourceToolBadge,
   SpikeBadge,
+  TtlRemainingBadge,
 } from "@/components/alerts/AlertBadges";
 import { CloseAlertModal } from "@/components/alerts/CloseAlertModal";
 import { CollapsibleJsonPanel } from "@/components/alerts/CollapsibleJsonPanel";
-import { fetchAlertDetail, submitAlertTriage } from "@/lib/alerts-api";
+import {
+  fetchAlertDetail,
+  reopenAlertToTriage,
+  submitAlertTriage,
+} from "@/lib/alerts-api";
 import { ApiClientError } from "@/lib/api-client";
 import type { AlertDetail, TriageClassification } from "@/types/alerts";
 
@@ -145,8 +150,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
     setIsReopenSubmitting(true);
     setActionFeedback(null);
     try {
-      const result = await submitAlertTriage(alertId, {
-        action: "reopen",
+      const result = await reopenAlertToTriage(alertId, {
         justification: trimmed,
       });
       setState({ kind: "ready", alert: result.alert });
@@ -211,6 +215,8 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
 
   const { alert } = state;
   const isClosed = alert.status === "closed";
+  const isExpectedBaseline = alert.queue_type === "expected_baseline";
+  const canReopen = isClosed || isExpectedBaseline;
 
   return (
     <div className="space-y-6">
@@ -251,13 +257,28 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
       {actionFeedback && (
         <div
           role="status"
-          className={`rounded-lg border px-4 py-3 text-xs font-medium ${
-            actionFeedback.kind === "success"
+          className={`rounded-lg border px-4 py-3 text-xs font-medium ${actionFeedback.kind === "success"
               ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
               : "border-severity-critical/50 bg-severity-critical/10 text-red-200"
-          }`}
+            }`}
         >
           {actionFeedback.message}
+        </div>
+      )}
+
+      {alert.spike_detected && (
+        <div
+          role="alert"
+          className="rounded-lg border border-severity-critical/60 bg-severity-critical/15 px-4 py-3 text-xs text-red-100"
+        >
+          <p className="font-semibold text-red-200">
+            Quebra de Baseline Detectada (Spike Override Ativo)
+          </p>
+          <p className="mt-1 text-red-100/90">
+            Este evento ultrapassou o limiar horário da regra aprendida associada. A
+            supressão da Camada 1 foi anulada e o Risk Score mínimo de 85 foi forçado
+            para priorização imediata na fila de triagem.
+          </p>
         </div>
       )}
 
@@ -335,15 +356,32 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
             </p>
           </div>
         </div>
+
+        {alert.matched_rule_id && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-soc-border bg-soc-bg/60 px-3 py-2 text-xs">
+            <div>
+              <span className="text-soc-muted">Regra Camada 1 aplicada: </span>
+              <span className="font-mono font-semibold text-amber-200">
+                {alert.matched_rule_name ?? alert.matched_rule_id}
+              </span>
+            </div>
+            <TtlRemainingBadge
+              days={alert.matched_rule_ttl_remaining_days}
+              expiresAt={alert.matched_rule_expires_at}
+            />
+          </div>
+        )}
       </section>
 
-      {/* Reopen Form when Closed */}
-      {isClosed && (
+      {/* Reopen Form when Closed or Expected Baseline */}
+      {canReopen && (
         <section className="rounded-lg border border-purple-500/40 bg-soc-surface p-5">
           <h3 className="text-sm font-semibold text-white">Reabrir Alerta para Triagem</h3>
           <p className="mt-1 text-xs text-soc-muted">
-            Encerrado em {alert.closed_at ? formatTimestampPtBr(alert.closed_at) : "—"}.
-            Reabrir devolve o alerta para a fila principal de triagem.
+            {isExpectedBaseline
+              ? "Atualmente na fila Comportamento Esperado com desconto Camada 1. "
+              : `Encerrado em ${alert.closed_at ? formatTimestampPtBr(alert.closed_at) : "—"}. `}
+            Reabrir devolve o alerta para a fila principal de triagem com Risk Score restaurado.
           </p>
           <form onSubmit={(event) => void handleReopen(event)} className="mt-3 space-y-3">
             <textarea

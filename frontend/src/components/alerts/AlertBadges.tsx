@@ -182,6 +182,72 @@ export function SpikeBadge() {
   );
 }
 
+export function TtlRemainingBadge({
+  days,
+  expiresAt,
+}: {
+  days: number | null;
+  expiresAt: string | null;
+}) {
+  if (days === null) {
+    return (
+      <span className="inline-flex items-center rounded border border-soc-border bg-soc-surfaceAlt px-2 py-0.5 text-xs text-soc-muted">
+        TTL indisponível
+      </span>
+    );
+  }
+
+  let badgeClass = "border-emerald-500/40 bg-emerald-500/15 text-emerald-200";
+  let label = `TTL: ${days}d restantes`;
+  if (days === 0) {
+    badgeClass = "border-severity-critical/60 bg-severity-critical/20 text-red-200";
+    label = "TTL expirado";
+  } else if (days <= 5) {
+    badgeClass = "border-severity-high/50 bg-severity-high/20 text-orange-200";
+  } else if (days <= 15) {
+    badgeClass = "border-severity-medium/40 bg-severity-medium/15 text-yellow-200";
+  }
+
+  return (
+    <span
+      title={expiresAt ? `Expira em ${formatTimestampPtBr(expiresAt)}` : undefined}
+      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-xs font-medium ${badgeClass}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+export function SpikeAlertBanner({ spikeCount }: { spikeCount: number }) {
+  if (spikeCount <= 0) {
+    return null;
+  }
+
+  return (
+    <div
+      role="alert"
+      className="rounded-lg border border-severity-critical/60 bg-severity-critical/15 px-4 py-3 text-xs text-red-100"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="inline-block h-2.5 w-2.5 rounded-full bg-severity-critical" />
+          <p className="font-semibold text-red-200">
+            Alerta de Quebra de Baseline (Spike Detection)
+          </p>
+        </div>
+        <span className="rounded border border-severity-critical/50 bg-severity-critical/25 px-2 py-0.5 font-mono font-bold text-red-100">
+          {spikeCount} {spikeCount === 1 ? "evento crítico" : "eventos críticos"}
+        </span>
+      </div>
+      <p className="mt-1 text-red-100/90">
+        {spikeCount === 1
+          ? "1 alerta nesta página excedeu o limiar horário da regra aprendida, teve a supressão anulada e recebeu Risk Score ≥ 85."
+          : `${spikeCount} alertas nesta página excederam o limiar horário das regras aprendidas, tiveram a supressão anulada e receberam Risk Score ≥ 85.`}
+      </p>
+    </div>
+  );
+}
+
 export const ACTION_LABELS: Record<TriageAction, string> = {
   claim: "Assumido para triagem",
   close: "Encerrado",

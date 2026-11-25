@@ -62,6 +62,9 @@ export interface AlertSummary {
   status: AlertStatus;
   spike_detected: boolean;
   matched_rule_id: string | null;
+  matched_rule_name: string | null;
+  matched_rule_expires_at: string | null;
+  matched_rule_ttl_remaining_days: number | null;
   mitre_tactics: string[];
   mitre_techniques: string[];
   event_timestamp: string;
@@ -92,6 +95,10 @@ export interface AlertListResponse {
 export interface TriageRequestPayload {
   action: TriageAction;
   classification?: TriageClassification | null;
+  justification: string;
+}
+
+export interface ReopenAlertPayload {
   justification: string;
 }
 

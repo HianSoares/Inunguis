@@ -9,6 +9,7 @@ import {
   RiskScoreBadge,
   SeverityBadge,
   SourceToolBadge,
+  SpikeAlertBanner,
   SpikeBadge,
 } from "@/components/alerts/AlertBadges";
 import { fetchAlerts } from "@/lib/alerts-api";
@@ -325,6 +326,7 @@ export function TriageInboxView() {
 
       {state.kind === "ready" && (
         <section className="space-y-3">
+          <SpikeAlertBanner spikeCount={spikeCount} />
           <div className="overflow-x-auto rounded-lg border border-soc-border bg-soc-surface">
             <table className="min-w-full divide-y divide-soc-border text-left text-sm">
               <thead className="bg-soc-surfaceAlt/80 text-xs uppercase tracking-wider text-soc-muted">
@@ -353,7 +355,10 @@ export function TriageInboxView() {
                 {state.data.items.map((alert) => (
                   <tr
                     key={alert.id}
-                    className="transition hover:bg-soc-surfaceAlt/50"
+                    className={`transition ${alert.spike_detected
+                        ? "border-l-4 border-l-severity-critical bg-severity-critical/10 hover:bg-severity-critical/15"
+                        : "hover:bg-soc-surfaceAlt/50"
+                      }`}
                   >
                     <td className="whitespace-nowrap px-4 py-3 align-top">
                       <RiskScoreBadge score={alert.risk_score} />

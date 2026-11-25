@@ -10,6 +10,7 @@ import type {
   CriticalityTier,
   EntityType,
   QueueType,
+  ReopenAlertPayload,
   SourceTool,
   TriageAction,
   TriageClassification,
@@ -136,6 +137,10 @@ export function isAlertSummary(value: unknown): value is AlertSummary {
     isInSet<AlertStatus>(value.status, ALERT_STATUSES) &&
     typeof value.spike_detected === "boolean" &&
     isNullableString(value.matched_rule_id) &&
+    isNullableString(value.matched_rule_name) &&
+    isNullableString(value.matched_rule_expires_at) &&
+    (value.matched_rule_ttl_remaining_days === null ||
+      typeof value.matched_rule_ttl_remaining_days === "number") &&
     isStringArray(value.mitre_tactics) &&
     isStringArray(value.mitre_techniques) &&
     typeof value.event_timestamp === "string" &&
@@ -332,6 +337,43 @@ export async function fetchAlerts(
   });
 }
 
+export async function fetchExpectedAlerts(
+  query: Omit<AlertListQuery, "queue_type"> = {},
+  signal?: AbortSignal,
+): Promise<AlertListResponse> {
+  const params = new URLSearchParams();
+  if (query.severity) {
+    params.set("severity", query.severity);
+  }
+  if (query.source_tool) {
+    params.set("source_tool", query.source_tool);
+  }
+  if (query.status) {
+    params.set("status", query.status);
+  }
+  if (query.search && query.search.trim().length > 0) {
+    params.set("search", query.search.trim());
+  }
+  if (query.limit !== undefined) {
+    params.set("limit", String(query.limit));
+  }
+  if (query.offset !== undefined) {
+    params.set("offset", String(query.offset));
+  }
+
+  const queryString = params.toString();
+  const path = queryString
+    ? `/api/v1/alerts/expected?${queryString}`
+    : "/api/v1/alerts/expected";
+
+  return requestJson<AlertListResponse>(path, {
+    method: "GET",
+    signal,
+    validator: isAlertListResponse,
+    endpointLabel: "/api/v1/alerts/expected",
+  });
+}
+
 export async function fetchAlertDetail(
   alertId: string,
   signal?: AbortSignal,
@@ -357,5 +399,20 @@ export async function submitAlertTriage(
     signal,
     validator: isTriageResponse,
     endpointLabel: `/api/v1/alerts/${encodedId}/triage`,
+  });
+}
+
+export async function reopenAlertToTriage(
+  alertId: string,
+  payload: ReopenAlertPayload,
+  signal?: AbortSignal,
+): Promise<TriageResponse> {
+  const encodedId = encodeURIComponent(alertId);
+  return requestJson<TriageResponse>(`/api/v1/alerts/${encodedId}/reopen`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+    validator: isTriageResponse,
+    endpointLabel: `/api/v1/alerts/${encodedId}/reopen`,
   });
 }

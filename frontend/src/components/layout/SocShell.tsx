@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-type ActivePath = "/" | "/inbox";
+type ActivePath = "/" | "/inbox" | "/expected";
 
 interface NavItem {
   label: string;
@@ -12,7 +12,7 @@ interface NavItem {
 const NAV_ITEMS: readonly NavItem[] = [
   { label: "Status da Plataforma", href: "/", badge: "Ativo" },
   { label: "Inbox de Triagem", href: "/inbox", badge: "Ativo" },
-  { label: "Comportamento Esperado", href: null, badge: "Sprint 4" },
+  { label: "Comportamento Esperado", href: "/expected", badge: "Ativo" },
   { label: "Incidentes Cross-Tool", href: null, badge: "Sprint 5" },
   { label: "Regras & Tuning", href: null, badge: "Sprint 6" },
 ];
