@@ -38,7 +38,7 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
         "hub_soar",
         broker=broker_url,
         backend=result_backend,
-        include=["app.workers.tasks_ingestion"],
+        include=["app.workers.tasks_ingestion", "app.workers.tasks_maintenance"],
     )
     celery_instance.conf.update(
         task_serializer="json",
@@ -53,7 +53,11 @@ def create_celery_app(settings: Settings | None = None) -> Celery:
             "poll-siem-connectors": {
                 "task": "hub_soar.ingestion.poll_connectors",
                 "schedule": float(cfg.ingestion_poll_interval_seconds),
-            }
+            },
+            "expire-learned-rules-ttl": {
+                "task": "hub_soar.maintenance.expire_learned_rules",
+                "schedule": float(cfg.ttl_expiration_interval_seconds),
+            },
         },
     )
     return celery_instance

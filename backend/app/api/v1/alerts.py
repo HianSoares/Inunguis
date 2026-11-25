@@ -1,4 +1,4 @@
-"""Alerts API router for prioritized triage inbox, details, and workflow transitions."""
+"""Alerts API router for prioritized triage inbox, expected queue, details, and workflow."""
 
 import uuid
 from typing import Annotated
@@ -8,7 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from app.api.health import get_db_manager
 from app.core.database import DatabaseManager
 from app.models.enums import AlertSeverity, AlertStatus, QueueType, SourceTool
-from app.schemas.alert import AlertDetailResponse, AlertListResponse, TriageRequest, TriageResponse
+from app.schemas.alert import (
+    AlertDetailResponse,
+    AlertListResponse,
+    ReopenAlertRequest,
+    TriageRequest,
+    TriageResponse,
+)
 from app.services.triage_service import (
     AlertNotFoundError,
     AnalystNotFoundError,
@@ -41,6 +47,45 @@ async def list_alerts(
         service = TriageService(session)
         return await service.list_alerts(
             queue_type=queue_type,
+            severity=severity,
+            source_tool=source_tool,
+            status=status_filter,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
+@router.get(
+    "/expected",
+    response_model=AlertListResponse,
+    summary="List alerts routed to the expected_baseline queue with TTL metadata",
+)
+async def list_expected_baseline_alerts(
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    severity: AlertSeverity | None = None,
+    source_tool: SourceTool | None = None,
+    status_filter: Annotated[AlertStatus | None, Query(alias="status")] = None,
+    search: Annotated[str | None, Query(max_length=128)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> AlertListResponse:
+    """Return paginated expected_baseline alerts sorted by risk_score DESC."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    async for session in db_manager.get_session():
+        service = TriageService(session)
+        return await service.list_alerts(
+            queue_type=QueueType.EXPECTED_BASELINE,
             severity=severity,
             source_tool=source_tool,
             status=status_filter,
@@ -106,6 +151,46 @@ async def triage_alert(
         service = TriageService(session)
         try:
             return await service.triage_alert(alert_id, payload, source_ip=source_ip)
+        except (AlertNotFoundError, AnalystNotFoundError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except InvalidTriageTransitionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
+@router.post(
+    "/{alert_id}/reopen",
+    response_model=TriageResponse,
+    summary="Reopen an expected_baseline or closed alert into the active triage queue",
+)
+async def reopen_alert(
+    alert_id: uuid.UUID,
+    payload: ReopenAlertRequest,
+    request: Request,
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> TriageResponse:
+    """Move alert back to triage queue, clear Layer 1 suppression, and audit action."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    source_ip = request.client.host if request.client is not None else None
+    async for session in db_manager.get_session():
+        service = TriageService(session)
+        try:
+            return await service.reopen_alert(alert_id, payload, source_ip=source_ip)
         except (AlertNotFoundError, AnalystNotFoundError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

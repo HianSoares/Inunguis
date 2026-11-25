@@ -76,5 +76,5 @@ module = ["pgvector.*", "celery.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["app.workers.tasks_ingestion"]
+module = ["app.workers.tasks_ingestion", "app.workers.tasks_maintenance"]
 disallow_untyped_decorators = false

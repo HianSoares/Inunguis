@@ -18,10 +18,10 @@
 | Sprint 1 | Fundação & Infraestrutura | `4 / 4` | `100%` |
 | Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `4 / 4` | `100%` |
 | Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `4 / 4` | `100%` |
-| Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `2 / 4` | `50%` |
+| Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `3 / 4` | `75%` |
 | Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `0 / 4` | `0%` |
 | Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `0 / 4` | `0%` |
-| **Total** | **HUB SOAR MVP Completo** | **`14 / 24`** | **`58%`** |
+| **Total** | **HUB SOAR MVP Completo** | **`15 / 24`** | **`63%`** |
 
 ---
 
@@ -43,7 +43,7 @@
 | `T-12` | Frontend — Inbox de Triagem Priorizada e Detalhe do Alerta | Sprint 3 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-05 validados (cliente alerts-api.ts com type guards sem any, rotas /inbox e /inbox/[id], badges de Risk Score/ferramenta/spike, OCSF/raw colapsáveis, fluxo claim/close/reopen, typecheck, eslint max-warnings=0 e next build OK). |
 | `T-13` | Fingerprint Determinístico (SHA-256) e Motor de `learned_rules` (Camada 1) | Sprint 4 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-05 validados (fingerprint.py invariante a PID/UUID/portas efêmeras, LearnedRuleRepository, Layer1LearningService com TTL 30/60/90d, promoção automática pós-3 fechamentos benign/FP com bloqueio por TP, roteamento para expected_baseline com -30 no Risk Score no PG16, 88/88 pytest, ruff e mypy strict OK). |
 | `T-14` | Detecção de Quebra de Baseline (Spike Detection) | Sprint 4 | `[x] Aprovada` | Concluída | 2026-11-24: CA-01..CA-05 validados (SpikeDetectorService ZSET deslizante no Redis 7, override score >= 85 + fila triage + spike.detected em audit_logs na quebra de baseline, propagação em IngestionService/API/worker com fail-safe, 92/92 pytest em PG16+Redis, ruff e mypy strict OK). |
-| `T-15` | Job de Expiração de TTL e API da Fila "Comportamento Esperado" | Sprint 4 | `[ ] Pendente` | — | Depende de `T-13`, `T-14`. |
+| `T-15` | Job de Expiração de TTL e API da Fila "Comportamento Esperado" | Sprint 4 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (Celery Beat expire_learned_rules JSON-only com auditoria SHA-256, GET /api/v1/alerts/expected com metadados de TTL em lote, POST /api/v1/alerts/{id}/reopen restaurando risk_score para triagem no PG16+Redis, 96/96 pytest, ruff e mypy strict OK). |
 | `T-16` | Frontend — Fila "Comportamento Esperado", Indicadores de TTL e Alertas de Spike | Sprint 4 | `[ ] Pendente` | — | Depende de `T-12`, `T-15`. |
 | `T-17` | Motor de Correlação Cross-Tool no Worker | Sprint 5 | `[ ] Pendente` | — | Depende de `T-09`, `T-14`. |
 | `T-18` | API e Frontend de Incidentes Correlacionados | Sprint 5 | `[ ] Pendente` | — | Depende de `T-17`, `T-12`. |

@@ -82,6 +82,15 @@ class CandidateEvaluationResult:
     closure_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class RuleExpirationSummary:
+    """Summary of active Layer 1 rules transitioned to expired by TTL maintenance."""
+
+    expired_count: int
+    expired_rule_ids: tuple[uuid.UUID, ...]
+    checked_at: datetime
+
+
 class Layer1LearningService:
     """Manage Layer 1 learned rules lifecycle, candidate proposal, and alert routing."""
 
@@ -386,4 +395,37 @@ class Layer1LearningService:
             reason="candidate_created",
             rule_id=created_rule.id,
             closure_count=stats.benign_or_fp_count,
+        )
+
+    async def expire_due_rules(self, *, now: datetime | None = None) -> RuleExpirationSummary:
+        """Transition overdue active rules to expired and emit audit_logs records."""
+        ts = (now or datetime.now(tz=UTC)).astimezone(UTC)
+        due_rules = await self._repo.list_expired_active_rules(now=ts)
+        expired_ids: list[uuid.UUID] = []
+
+        for rule in due_rules:
+            rule.status = LearnedRuleStatus.EXPIRED.value
+            rule.updated_at = ts
+            await self._session.flush()
+            await self._audit_service.record_event(
+                actor_type=AuditActorType.WORKER,
+                actor_id=None,
+                action="learned_rule.expired",
+                target_type="learned_rule",
+                target_id=str(rule.id),
+                details={
+                    "fingerprint_hash": rule.fingerprint_hash,
+                    "source_tool": rule.source_tool,
+                    "ttl_days": rule.ttl_days,
+                    "expires_at": rule.expires_at.isoformat() if rule.expires_at else None,
+                    "hit_count": rule.hit_count,
+                },
+                created_at=ts,
+            )
+            expired_ids.append(rule.id)
+
+        return RuleExpirationSummary(
+            expired_count=len(expired_ids),
+            expired_rule_ids=tuple(expired_ids),
+            checked_at=ts,
         )

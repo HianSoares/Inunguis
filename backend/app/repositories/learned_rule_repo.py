@@ -1,6 +1,7 @@
 """SQLAlchemy repository for Layer 1 learned rules and closure history aggregation."""
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -37,6 +38,33 @@ class LearnedRuleRepository:
         """Fetch a learned rule by primary key UUID."""
         result = await self._session.execute(select(LearnedRule).where(LearnedRule.id == rule_id))
         return result.scalar_one_or_none()
+
+    async def get_by_ids(self, rule_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, LearnedRule]:
+        """Batch fetch learned rules keyed by UUID to avoid N+1 inbox queries."""
+        unique_ids = list(set(rule_ids))
+        if not unique_ids:
+            return {}
+        stmt = select(LearnedRule).where(LearnedRule.id.in_(unique_ids))
+        rules = list((await self._session.scalars(stmt)).all())
+        return {rule.id: rule for rule in rules}
+
+    async def list_expired_active_rules(
+        self,
+        *,
+        now: datetime | None = None,
+    ) -> list[LearnedRule]:
+        """Fetch active rules whose mandatory TTL has expired (expires_at <= now)."""
+        reference_now = (now or datetime.now(tz=UTC)).astimezone(UTC)
+        stmt = (
+            select(LearnedRule)
+            .where(
+                LearnedRule.status == LearnedRuleStatus.ACTIVE.value,
+                LearnedRule.expires_at.is_not(None),
+                LearnedRule.expires_at <= reference_now,
+            )
+            .order_by(LearnedRule.expires_at.asc())
+        )
+        return list((await self._session.scalars(stmt)).all())
 
     async def get_by_fingerprint(self, fingerprint_hash: str) -> LearnedRule | None:
         """Fetch an existing learned rule for the given SHA-256 fingerprint."""

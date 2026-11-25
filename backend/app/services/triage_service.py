@@ -1,5 +1,6 @@
 """Domain service for prioritized triage inbox queries and alert state transitions."""
 
+import math
 import uuid
 from datetime import UTC, datetime
 
@@ -17,18 +18,22 @@ from app.models.enums import (
     TriageAction,
     TriageClassification,
 )
+from app.models.learned_rule import LearnedRule
 from app.repositories.alert_repo import AlertRepository
+from app.repositories.learned_rule_repo import LearnedRuleRepository
 from app.schemas.alert import (
     AlertDetailResponse,
     AlertEntitySummary,
     AlertListResponse,
     AlertSummaryResponse,
+    ReopenAlertRequest,
     TriageHistoryItem,
     TriageRequest,
     TriageResponse,
 )
 from app.services.audit_service import AuditService
 from app.services.learning_layer1 import Layer1LearningService
+from app.services.risk_score import RiskScoreService
 
 
 class AlertNotFoundError(LookupError):
@@ -49,11 +54,27 @@ class TriageService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._repo = AlertRepository(session)
+        self._rule_repo = LearnedRuleRepository(session)
+        self._risk_service = RiskScoreService()
         self._audit_service = AuditService(session)
         self._learning_layer1 = Layer1LearningService(
             session,
+            risk_service=self._risk_service,
             audit_service=self._audit_service,
         )
+
+    @staticmethod
+    def _compute_ttl_remaining_days(
+        expires_at: datetime | None,
+        *,
+        now: datetime,
+    ) -> int | None:
+        if expires_at is None:
+            return None
+        delta_seconds = (expires_at.astimezone(UTC) - now.astimezone(UTC)).total_seconds()
+        if delta_seconds <= 0:
+            return 0
+        return math.ceil(delta_seconds / 86400)
 
     async def list_alerts(
         self,
@@ -76,7 +97,41 @@ class TriageService:
             limit=limit,
             offset=offset,
         )
-        items = [AlertSummaryResponse.model_validate(alert) for alert in alerts]
+        rule_ids = [a.matched_rule_id for a in alerts if a.matched_rule_id is not None]
+        rules_by_id = await self._rule_repo.get_by_ids(rule_ids)
+        now = datetime.now(tz=UTC)
+
+        items: list[AlertSummaryResponse] = []
+        for alert in alerts:
+            rule = rules_by_id.get(alert.matched_rule_id) if alert.matched_rule_id else None
+            items.append(
+                AlertSummaryResponse(
+                    id=alert.id,
+                    source_tool=SourceTool(alert.source_tool),
+                    external_alert_id=alert.external_alert_id,
+                    rule_id=alert.rule_id,
+                    title=alert.title,
+                    category=alert.category,
+                    severity=AlertSeverity(alert.severity),
+                    risk_score=alert.risk_score,
+                    queue_type=QueueType(alert.queue_type),
+                    status=AlertStatus(alert.status),
+                    spike_detected=alert.spike_detected,
+                    matched_rule_id=alert.matched_rule_id,
+                    matched_rule_name=rule.rule_name if rule is not None else None,
+                    matched_rule_expires_at=rule.expires_at if rule is not None else None,
+                    matched_rule_ttl_remaining_days=(
+                        self._compute_ttl_remaining_days(rule.expires_at, now=now)
+                        if rule is not None
+                        else None
+                    ),
+                    mitre_tactics=list(alert.mitre_tactics),
+                    mitre_techniques=list(alert.mitre_techniques),
+                    event_timestamp=alert.event_timestamp,
+                    ingested_at=alert.ingested_at,
+                    closed_at=alert.closed_at,
+                )
+            )
         return AlertListResponse(items=items, total=total, limit=limit, offset=offset)
 
     async def get_alert_detail(self, alert_id: uuid.UUID) -> AlertDetailResponse:
@@ -191,9 +246,103 @@ class TriageService:
         )
         return TriageResponse(alert=detail, triage_entry=entry_dto)
 
+    async def reopen_alert(
+        self,
+        alert_id: uuid.UUID,
+        payload: ReopenAlertRequest,
+        *,
+        source_ip: str | None = None,
+        correlation_id: str | None = None,
+    ) -> TriageResponse:
+        """Move an expected_baseline or closed alert back into the active triage queue."""
+        alert = await self._repo.get_by_id(alert_id)
+        if alert is None:
+            raise AlertNotFoundError(f"Alert {alert_id} not found.")
+
+        is_expected = alert.queue_type == QueueType.EXPECTED_BASELINE.value
+        is_closed = alert.status == AlertStatus.CLOSED.value
+        if not is_expected and not is_closed:
+            raise InvalidTriageTransitionError(
+                "Alert is already active in the triage queue and cannot be reopened."
+            )
+
+        if payload.analyst_id is not None:
+            analyst = await self._repo.get_user_by_id(payload.analyst_id)
+            if analyst is None:
+                raise AnalystNotFoundError(f"Analyst {payload.analyst_id} not found.")
+        else:
+            analyst = await self._repo.get_or_create_bootstrap_analyst()
+
+        previous_queue = QueueType(alert.queue_type)
+        previous_risk_score = alert.risk_score
+        now = datetime.now(tz=UTC)
+
+        alert.queue_type = QueueType.TRIAGE.value
+        alert.status = AlertStatus.REOPENED.value
+        alert.closed_at = None
+        if alert.historical_factor_score > 0 or alert.matched_rule_id is not None:
+            alert.historical_factor_score = 0
+            alert.matched_rule_id = None
+            alert.risk_score = self._risk_service.recalculate_from_components(
+                base_severity_score=alert.base_severity_score,
+                asset_criticality_score=alert.asset_criticality_score,
+                correlation_bonus_score=alert.correlation_bonus_score,
+                historical_factor_score=0,
+                spike_detected=alert.spike_detected,
+            )
+
+        entry = await self._repo.add_triage_history(
+            alert_id=alert.id,
+            analyst_id=analyst.id,
+            action=TriageAction.REOPEN,
+            classification=None,
+            justification=payload.justification,
+            previous_queue=previous_queue,
+            new_queue=QueueType.TRIAGE,
+            created_at=now,
+        )
+        await self._audit_service.record_event(
+            actor_type=AuditActorType.USER,
+            actor_id=analyst.id,
+            action="alert.triage.reopen",
+            target_type="alert",
+            target_id=str(alert.id),
+            source_ip=source_ip,
+            correlation_id=correlation_id,
+            details={
+                "triage_history_id": str(entry.id),
+                "previous_queue": previous_queue.value,
+                "new_queue": QueueType.TRIAGE.value,
+                "previous_risk_score": previous_risk_score,
+                "new_risk_score": alert.risk_score,
+            },
+            created_at=now,
+        )
+        await self._session.commit()
+
+        detail = await self._build_detail_response(alert)
+        entry_dto = TriageHistoryItem(
+            id=entry.id,
+            alert_id=entry.alert_id,
+            incident_id=entry.incident_id,
+            analyst_id=entry.analyst_id,
+            analyst_username=analyst.username,
+            action=TriageAction(entry.action),
+            classification=None,
+            justification=entry.justification,
+            previous_queue=QueueType(entry.previous_queue),
+            new_queue=QueueType(entry.new_queue),
+            created_at=entry.created_at,
+        )
+        return TriageResponse(alert=detail, triage_entry=entry_dto)
+
     async def _build_detail_response(self, alert: Alert) -> AlertDetailResponse:
         entity_rows = await self._repo.get_entities_for_alert(alert.id)
         history_rows = await self._repo.get_triage_history(alert.id)
+        matched_rule: LearnedRule | None = None
+        if alert.matched_rule_id is not None:
+            matched_rule = await self._rule_repo.get_by_id(alert.matched_rule_id)
+        now = datetime.now(tz=UTC)
 
         entities = [
             AlertEntitySummary(
@@ -246,6 +395,15 @@ class TriageService:
             status=AlertStatus(alert.status),
             spike_detected=alert.spike_detected,
             matched_rule_id=alert.matched_rule_id,
+            matched_rule_name=matched_rule.rule_name if matched_rule is not None else None,
+            matched_rule_expires_at=(
+                matched_rule.expires_at if matched_rule is not None else None
+            ),
+            matched_rule_ttl_remaining_days=(
+                self._compute_ttl_remaining_days(matched_rule.expires_at, now=now)
+                if matched_rule is not None
+                else None
+            ),
             mitre_tactics=list(alert.mitre_tactics),
             mitre_techniques=list(alert.mitre_techniques),
             normalized_ocsf=dict(alert.normalized_ocsf),

@@ -65,6 +65,9 @@ class AlertSummaryResponse(BaseModel):
     status: AlertStatus
     spike_detected: bool
     matched_rule_id: uuid.UUID | None = None
+    matched_rule_name: str | None = None
+    matched_rule_expires_at: datetime | None = None
+    matched_rule_ttl_remaining_days: int | None = None
     mitre_tactics: list[str]
     mitre_techniques: list[str]
     event_timestamp: datetime
@@ -119,6 +122,22 @@ class TriageRequest(BaseModel):
         if self.action == TriageAction.CLOSE and self.classification is None:
             raise ValueError("classification is required when action is 'close'")
         return self
+
+
+class ReopenAlertRequest(BaseModel):
+    """Validated payload for immediate alert reopening from expected_baseline or closed."""
+
+    justification: str
+    analyst_id: uuid.UUID | None = None
+
+    @field_validator("justification")
+    @classmethod
+    def validate_justification(cls, value: str) -> str:
+        """Strip whitespace and enforce minimum meaningful justification length."""
+        stripped = value.strip()
+        if len(stripped) < 15:
+            raise ValueError("justification must have at least 15 non-whitespace characters")
+        return stripped
 
 
 class TriageResponse(BaseModel):
