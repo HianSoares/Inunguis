@@ -5,7 +5,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, or_, select, text, update
+from sqlalchemy import bindparam, delete, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,10 +20,19 @@ from app.models import (
     IncidentAlert,
     IncidentStatus,
     QueueType,
+    SourceTool,
+    TriageAction,
+    TriageClassification,
     TriageHistory,
+    User,
 )
 
 _CORRELATION_ADVISORY_LOCK_KEY = 734291002
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcard characters so search input is treated literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 PIVOT_ENTITY_TYPES: frozenset[str] = frozenset(
     {
@@ -184,3 +194,118 @@ class IncidentRepository:
             .order_by(Alert.event_timestamp.asc())
         )
         return list((await self._session.scalars(stmt)).all())
+
+    async def list_incidents(
+        self,
+        *,
+        status: IncidentStatus | None = None,
+        source_tool: SourceTool | None = None,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[Incident], int]:
+        """Return paginated incidents sorted by risk_score_max DESC, last_seen_at DESC."""
+        conditions = []
+        if status is not None:
+            conditions.append(Incident.status == status.value)
+        if source_tool is not None:
+            conditions.append(
+                Incident.source_tools.op("@>")(
+                    bindparam(
+                        "source_tool_filter",
+                        value=[source_tool.value],
+                        type_=JSONB,
+                    )
+                )
+            )
+        if search is not None and search.strip():
+            escaped = _escape_like(search.strip())
+            conditions.append(Incident.title.ilike(f"%{escaped}%", escape="\\"))
+
+        count_stmt = select(func.count()).select_from(Incident).where(*conditions)
+        total = int((await self._session.scalar(count_stmt)) or 0)
+
+        items_stmt = (
+            select(Incident)
+            .where(*conditions)
+            .order_by(Incident.risk_score_max.desc(), Incident.last_seen_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        items = list((await self._session.scalars(items_stmt)).all())
+        return items, total
+
+    async def get_incident_alerts_with_links(
+        self,
+        incident_id: uuid.UUID,
+    ) -> list[tuple[Alert, IncidentAlert]]:
+        """Return alerts alongside their IncidentAlert link rows in timeline order."""
+        stmt = (
+            select(Alert, IncidentAlert)
+            .join(IncidentAlert, IncidentAlert.alert_id == Alert.id)
+            .where(IncidentAlert.incident_id == incident_id)
+            .order_by(Alert.event_timestamp.asc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(row[0], row[1]) for row in rows]
+
+    async def get_shared_entities_for_incident(
+        self,
+        incident_id: uuid.UUID,
+    ) -> list[tuple[Entity, int]]:
+        """Return entities appearing across >= 2 linked alerts in this incident."""
+        alert_count_col = func.count(func.distinct(AlertEntity.alert_id))
+        stmt = (
+            select(Entity, alert_count_col.label("shared_count"))
+            .join(AlertEntity, AlertEntity.entity_id == Entity.id)
+            .join(IncidentAlert, IncidentAlert.alert_id == AlertEntity.alert_id)
+            .where(IncidentAlert.incident_id == incident_id)
+            .group_by(Entity.id)
+            .having(alert_count_col >= 2)
+            .order_by(alert_count_col.desc(), Entity.entity_type.asc(), Entity.entity_value.asc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(row[0], int(row[1])) for row in rows]
+
+    async def get_incident_triage_history(
+        self,
+        incident_id: uuid.UUID,
+    ) -> list[tuple[TriageHistory, str | None]]:
+        """Return triage history entries attached to incident_id newest first."""
+        stmt = (
+            select(TriageHistory, User.username)
+            .outerjoin(User, User.id == TriageHistory.analyst_id)
+            .where(TriageHistory.incident_id == incident_id)
+            .order_by(TriageHistory.created_at.desc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(row[0], row[1]) for row in rows]
+
+    async def add_incident_triage_history(
+        self,
+        *,
+        alert_id: uuid.UUID,
+        incident_id: uuid.UUID,
+        analyst_id: uuid.UUID,
+        action: TriageAction,
+        classification: TriageClassification | None,
+        justification: str,
+        previous_queue: QueueType,
+        new_queue: QueueType,
+        created_at: datetime,
+    ) -> TriageHistory:
+        """Persist a triage_history entry associating both alert_id and incident_id."""
+        entry = TriageHistory(
+            alert_id=alert_id,
+            incident_id=incident_id,
+            analyst_id=analyst_id,
+            action=action.value,
+            classification=classification.value if classification is not None else None,
+            justification=justification,
+            previous_queue=previous_queue.value,
+            new_queue=new_queue.value,
+            created_at=created_at,
+        )
+        self._session.add(entry)
+        await self._session.flush()
+        return entry

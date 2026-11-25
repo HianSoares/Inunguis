@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-type ActivePath = "/" | "/inbox" | "/expected";
+type ActivePath = "/" | "/inbox" | "/expected" | "/incidents";
 
 interface NavItem {
   label: string;
@@ -13,7 +13,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { label: "Status da Plataforma", href: "/", badge: "Ativo" },
   { label: "Inbox de Triagem", href: "/inbox", badge: "Ativo" },
   { label: "Comportamento Esperado", href: "/expected", badge: "Ativo" },
-  { label: "Incidentes Cross-Tool", href: null, badge: "Sprint 5" },
+  { label: "Incidentes Cross-Tool", href: "/incidents", badge: "Ativo" },
   { label: "Regras & Tuning", href: null, badge: "Sprint 6" },
 ];
 
@@ -52,8 +52,8 @@ export function SocShell({
                 key={item.label}
                 href={item.href}
                 className={`flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition ${item.href === activePath
-                    ? "border border-sky-500/40 bg-sky-500/10 text-white"
-                    : "text-soc-muted hover:bg-soc-surfaceAlt hover:text-white"
+                  ? "border border-sky-500/40 bg-sky-500/10 text-white"
+                  : "text-soc-muted hover:bg-soc-surfaceAlt hover:text-white"
                   }`}
               >
                 <span>{item.label}</span>

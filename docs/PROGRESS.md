@@ -19,9 +19,9 @@
 | Sprint 2 | Ingestão & Normalização Multi-Ferramenta | `4 / 4` | `100%` |
 | Sprint 3 | Triagem, Risk Score Dinâmico & Auditoria | `4 / 4` | `100%` |
 | Sprint 4 | Aprendizado Camada 1, Fila Esperados & Spike Detection | `4 / 4` | `100%` |
-| Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `1 / 4` | `25%` |
+| Sprint 5 | Correlação Cross-Tool & Camada 2 Vetorial | `2 / 4` | `50%` |
 | Sprint 6 | Governança, Tuning na Origem, Auth/RBAC & Hardening | `0 / 4` | `0%` |
-| **Total** | **HUB SOAR MVP Completo** | **`17 / 24`** | **`71%`** |
+| **Total** | **HUB SOAR MVP Completo** | **`18 / 24`** | **`75%`** |
 
 ---
 
@@ -46,7 +46,7 @@
 | `T-15` | Job de Expiração de TTL e API da Fila "Comportamento Esperado" | Sprint 4 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (Celery Beat expire_learned_rules JSON-only com auditoria SHA-256, GET /api/v1/alerts/expected com metadados de TTL em lote, POST /api/v1/alerts/{id}/reopen restaurando risk_score para triagem no PG16+Redis, 96/96 pytest, ruff e mypy strict OK). |
 | `T-16` | Frontend — Fila "Comportamento Esperado", Indicadores de TTL e Alertas de Spike | Sprint 4 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (rota /expected via GET /api/v1/alerts/expected, TtlRemainingBadge com contagem de dias, ReopenAlertModal via POST /reopen, SpikeAlertBanner e destaque vermelho na Inbox e Detalhe, typecheck, eslint max-warnings=0 e next build OK). |
 | `T-17` | Motor de Correlação Cross-Tool no Worker | Sprint 5 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (CorrelationService com janela 60m, lock transacional pg_advisory_xact_lock, allowlist is_correlatable, merge de incidentes com incident.merged, recálculo de Bônus de Correlação + risk_score_max em PG16 concorrente, 100/100 pytest, ruff e mypy strict OK). |
-| `T-18` | API e Frontend de Incidentes Correlacionados | Sprint 5 | `[ ] Pendente` | — | Depende de `T-17`, `T-12`. |
+| `T-18` | API e Frontend de Incidentes Correlacionados | Sprint 5 | `[x] Aprovada` | Concluída | 2026-11-25: CA-01..CA-05 validados (GET/POST /api/v1/incidents com timeline cronológica multi-ferramenta, shared_entities e propagação de triagem + auditoria SHA-256 no PG16, frontend /incidents e /incidents/[id], 102/102 pytest, ruff, mypy strict, typecheck, eslint e next build OK). |
 | `T-19` | Motor de Aprendizado Camada 2 Vetorial (`pgvector` + Embeddings Locais) | Sprint 5 | `[ ] Pendente` | — | Depende de `T-05`, `T-14`. |
 | `T-20` | Frontend — Painel "Memória do SOC" no Detalhe do Alerta | Sprint 5 | `[ ] Pendente` | — | Depende de `T-16`, `T-19`. |
 | `T-21` | API e Frontend de Governança de Regras Aprendidas | Sprint 6 | `[ ] Pendente` | — | Depende de `T-15`, `T-16`. |
