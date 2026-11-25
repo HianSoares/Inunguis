@@ -15,6 +15,7 @@ import {
   SpikeBadge,
 } from "@/components/alerts/AlertBadges";
 import { CloseAlertModal } from "@/components/alerts/CloseAlertModal";
+import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
 import { IncidentStatusBadge } from "@/components/incidents/IncidentStatusBadge";
 import { ApiClientError } from "@/lib/api-client";
 import { fetchIncidentDetail, submitIncidentTriage } from "@/lib/incidents-api";
@@ -31,6 +32,8 @@ const MIN_REOPEN_JUSTIFICATION_LENGTH = 15;
 export function IncidentDetailView({ incidentId }: { incidentId: string }) {
   const [state, setState] = useState<DetailState>({ kind: "loading" });
   const [reloadTick, setReloadTick] = useState<number>(0);
+  const [selectedMemoryAlertId, setSelectedMemoryAlertId] = useState<string | null>(null);
+  const [memoryRefreshTick, setMemoryRefreshTick] = useState<number>(0);
 
   const [isClaimSubmitting, setIsClaimSubmitting] = useState<boolean>(false);
   const [isCloseModalOpen, setIsCloseModalOpen] = useState<boolean>(false);
@@ -47,6 +50,7 @@ export function IncidentDetailView({ incidentId }: { incidentId: string }) {
   const reloadDetail = useCallback((): void => {
     setState({ kind: "loading" });
     setReloadTick((prev) => prev + 1);
+    setMemoryRefreshTick((prev) => prev + 1);
   }, []);
 
   useEffect(() => {
@@ -87,6 +91,7 @@ export function IncidentDetailView({ incidentId }: { incidentId: string }) {
         justification: "Analista assumiu o incidente cross-tool para investigação unificada.",
       });
       setState({ kind: "ready", incident: response.incident });
+      setMemoryRefreshTick((prev) => prev + 1);
       setActionFeedback({
         kind: "success",
         message: `Incidente assumido (${response.affected_alerts_count} alertas atualizados).`,
@@ -117,6 +122,7 @@ export function IncidentDetailView({ incidentId }: { incidentId: string }) {
       });
       setState({ kind: "ready", incident: response.incident });
       setIsCloseModalOpen(false);
+      setMemoryRefreshTick((prev) => prev + 1);
       setActionFeedback({
         kind: "success",
         message: `Incidente e ${response.affected_alerts_count} alertas vinculados encerrados.`,
@@ -152,6 +158,7 @@ export function IncidentDetailView({ incidentId }: { incidentId: string }) {
       });
       setState({ kind: "ready", incident: response.incident });
       setReopenJustification("");
+      setMemoryRefreshTick((prev) => prev + 1);
       setActionFeedback({
         kind: "success",
         message: `Incidente reaberto (${response.affected_alerts_count} alertas devolvidos à triagem).`,
@@ -214,6 +221,14 @@ export function IncidentDetailView({ incidentId }: { incidentId: string }) {
 
   const { incident } = state;
   const isClosed = incident.status === "closed";
+  const highestRiskAlert =
+    incident.alerts.length > 0
+      ? incident.alerts.reduce((best, current) =>
+          current.risk_score > best.risk_score ? current : best,
+        )
+      : null;
+  const activeMemoryAlert =
+    incident.alerts.find((item) => item.id === selectedMemoryAlertId) ?? highestRiskAlert;
 
   return (
     <div className="space-y-6">
@@ -398,6 +413,40 @@ export function IncidentDetailView({ incidentId }: { incidentId: string }) {
           </ol>
         )}
       </section>
+
+      {activeMemoryAlert && (
+        <div className="space-y-3">
+          {incident.alerts.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-soc-border bg-soc-surface px-4 py-2.5 text-xs">
+              <span className="font-semibold text-soc-muted">
+                Consultar Memória do SOC para alerta do incidente:
+              </span>
+              {incident.alerts.map((item) => {
+                const isSelected = item.id === activeMemoryAlert.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedMemoryAlertId(item.id)}
+                    className={`rounded border px-2.5 py-1 font-mono transition ${
+                      isSelected
+                        ? "border-sky-400 bg-sky-500/20 font-semibold text-sky-200"
+                        : "border-soc-border bg-soc-bg text-soc-muted hover:text-white"
+                    }`}
+                  >
+                    {item.external_alert_id} ({item.risk_score})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <SocMemoryPanel
+            alertId={activeMemoryAlert.id}
+            contextLabel={`Alerta pivô: ${activeMemoryAlert.title}`}
+            refreshKey={memoryRefreshTick}
+          />
+        </div>
+      )}
 
       {/* Shared Entities & Triage History */}
       <div className="grid gap-6 lg:grid-cols-2">

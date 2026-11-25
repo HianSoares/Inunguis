@@ -17,6 +17,7 @@ import {
 } from "@/components/alerts/AlertBadges";
 import { CloseAlertModal } from "@/components/alerts/CloseAlertModal";
 import { CollapsibleJsonPanel } from "@/components/alerts/CollapsibleJsonPanel";
+import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
 import {
   fetchAlertDetail,
   reopenAlertToTriage,
@@ -35,6 +36,7 @@ const MIN_REOPEN_JUSTIFICATION_LENGTH = 15;
 export function AlertDetailView({ alertId }: { alertId: string }) {
   const [state, setState] = useState<DetailState>({ kind: "loading" });
   const [reloadTick, setReloadTick] = useState<number>(0);
+  const [memoryRefreshTick, setMemoryRefreshTick] = useState<number>(0);
 
   const [isClaimSubmitting, setIsClaimSubmitting] = useState<boolean>(false);
   const [isCloseModalOpen, setIsCloseModalOpen] = useState<boolean>(false);
@@ -51,6 +53,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
   const reloadDetail = useCallback((): void => {
     setState({ kind: "loading" });
     setReloadTick((prev) => prev + 1);
+    setMemoryRefreshTick((prev) => prev + 1);
   }, []);
 
   useEffect(() => {
@@ -91,6 +94,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
         justification: "Analista assumiu o alerta para investigação na Inbox SOC.",
       });
       setState({ kind: "ready", alert: result.alert });
+      setMemoryRefreshTick((prev) => prev + 1);
       setActionFeedback({
         kind: "success",
         message: "Alerta assumido e marcado como Em Triagem.",
@@ -121,6 +125,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
       });
       setState({ kind: "ready", alert: result.alert });
       setIsCloseModalOpen(false);
+      setMemoryRefreshTick((prev) => prev + 1);
       setActionFeedback({
         kind: "success",
         message: "Alerta encerrado e registrado na trilha auditável.",
@@ -155,6 +160,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
       });
       setState({ kind: "ready", alert: result.alert });
       setReopenJustification("");
+      setMemoryRefreshTick((prev) => prev + 1);
       setActionFeedback({
         kind: "success",
         message: "Alerta reaberto e movido para a fila de triagem.",
@@ -405,6 +411,9 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
           </form>
         </section>
       )}
+
+      {/* SOC Memory Panel (Layer 2) */}
+      <SocMemoryPanel alertId={alert.id} refreshKey={memoryRefreshTick} />
 
       {/* Entities & Triage History */}
       <div className="grid gap-6 lg:grid-cols-2">

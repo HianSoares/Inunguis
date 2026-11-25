@@ -116,3 +116,34 @@ export interface AlertListQuery {
   limit?: number;
   offset?: number;
 }
+
+export interface SimilarAlertItem {
+  alert_id: string;
+  external_alert_id: string;
+  source_tool: SourceTool;
+  title: string;
+  category: string;
+  severity: AlertSeverity;
+  risk_score: number;
+  similarity_score: number;
+  classification: TriageClassification;
+  justification: string;
+  analyst_username: string | null;
+  analyst_display_name: string | null;
+  triaged_at: string;
+  event_timestamp: string;
+}
+
+export interface SimilarAlertsResponse {
+  alert_id: string;
+  model_name: string;
+  items: SimilarAlertItem[];
+  total: number;
+  layer2_soft_reduction_eligible: boolean;
+  matching_benign_count: number;
+}
+
+export interface SimilarAlertsQuery {
+  limit?: number;
+  min_similarity?: number;
+}

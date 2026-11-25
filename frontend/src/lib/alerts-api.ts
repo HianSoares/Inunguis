@@ -11,6 +11,9 @@ import type {
   EntityType,
   QueueType,
   ReopenAlertPayload,
+  SimilarAlertItem,
+  SimilarAlertsQuery,
+  SimilarAlertsResponse,
   SourceTool,
   TriageAction,
   TriageClassification,
@@ -187,6 +190,43 @@ export function isTriageResponse(value: unknown): value is TriageResponse {
     return false;
   }
   return isAlertDetail(value.alert) && isTriageHistoryItem(value.triage_entry);
+}
+
+export function isSimilarAlertItem(value: unknown): value is SimilarAlertItem {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.alert_id === "string" &&
+    typeof value.external_alert_id === "string" &&
+    isInSet<SourceTool>(value.source_tool, SOURCE_TOOLS) &&
+    typeof value.title === "string" &&
+    typeof value.category === "string" &&
+    isInSet<AlertSeverity>(value.severity, ALERT_SEVERITIES) &&
+    typeof value.risk_score === "number" &&
+    typeof value.similarity_score === "number" &&
+    isInSet<TriageClassification>(value.classification, TRIAGE_CLASSIFICATIONS) &&
+    typeof value.justification === "string" &&
+    isNullableString(value.analyst_username) &&
+    isNullableString(value.analyst_display_name) &&
+    typeof value.triaged_at === "string" &&
+    typeof value.event_timestamp === "string"
+  );
+}
+
+export function isSimilarAlertsResponse(value: unknown): value is SimilarAlertsResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.alert_id === "string" &&
+    typeof value.model_name === "string" &&
+    Array.isArray(value.items) &&
+    value.items.every(isSimilarAlertItem) &&
+    typeof value.total === "number" &&
+    typeof value.layer2_soft_reduction_eligible === "boolean" &&
+    typeof value.matching_benign_count === "number"
+  );
 }
 
 export function extractApiErrorDetail(raw: unknown): string | null {
@@ -414,5 +454,30 @@ export async function reopenAlertToTriage(
     signal,
     validator: isTriageResponse,
     endpointLabel: `/api/v1/alerts/${encodedId}/reopen`,
+  });
+}
+
+export async function fetchSimilarAlerts(
+  alertId: string,
+  query: SimilarAlertsQuery = {},
+  signal?: AbortSignal,
+): Promise<SimilarAlertsResponse> {
+  const encodedId = encodeURIComponent(alertId);
+  const params = new URLSearchParams();
+  if (query.limit !== undefined) {
+    params.set("limit", String(query.limit));
+  }
+  if (query.min_similarity !== undefined) {
+    params.set("min_similarity", String(query.min_similarity));
+  }
+  const queryString = params.toString();
+  const basePath = `/api/v1/alerts/${encodedId}/similar`;
+  const path = queryString ? `${basePath}?${queryString}` : basePath;
+
+  return requestJson<SimilarAlertsResponse>(path, {
+    method: "GET",
+    signal,
+    validator: isSimilarAlertsResponse,
+    endpointLabel: basePath,
   });
 }
