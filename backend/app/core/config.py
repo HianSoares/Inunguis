@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     ingestion_manual_sync_enabled: bool = True
     ingestion_poll_interval_seconds: int = 300
     ttl_expiration_interval_seconds: int = 3600
+    correlation_window_minutes: int = 60
     spike_window_minutes: int = 60
     connector_http_timeout_seconds: float = 15.0
     connector_tls_verify: bool = True

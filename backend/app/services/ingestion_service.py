@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.models.enums import SourceTool
 from app.repositories import AlertRepository
 from app.schemas.ingestion import SourceSyncSummary, SyncResponse
+from app.services.correlation import CorrelationService
 from app.services.learning_layer1 import Layer1LearningService
 from app.services.spike_detector import SpikeDetectorService
 
@@ -45,6 +46,10 @@ class IngestionService:
             session,
             spike_detector=resolved_detector,
         )
+        self._correlation_service = CorrelationService(
+            session,
+            window_minutes=settings.correlation_window_minutes,
+        )
 
     async def sync(self, sources: list[SourceTool] | None = None) -> SyncResponse:
         """Execute ingestion across selected connectors, isolating per-source failures."""
@@ -68,6 +73,7 @@ class IngestionService:
                         alert_id = getattr(result, "alert_id", None)
                         if alert_id is not None:
                             await self._learning_layer1.evaluate_alert_by_id(alert_id)
+                            await self._correlation_service.correlate_alert(alert_id)
                         created += 1
                     else:
                         deduplicated += 1
