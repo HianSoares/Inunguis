@@ -1,12 +1,14 @@
 "use client";
 
+import { BrainCircuit, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import {
   CLASSIFICATION_LABELS,
+  formatRelativeTimePtBr,
   formatTimestampPtBr,
-  RiskScoreBadge,
+  RiskScoreBar,
   SeverityBadge,
   SourceToolBadge,
 } from "@/components/alerts/AlertBadges";
@@ -28,10 +30,10 @@ type MemoryState =
   | { kind: "ready"; data: SimilarAlertsResponse };
 
 const CLASSIFICATION_BADGE_CLASSES: Record<TriageClassification, string> = {
-  true_positive: "border-severity-critical/50 bg-severity-critical/15 text-red-200",
-  benign_expected: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
-  false_positive: "border-amber-500/40 bg-amber-500/15 text-amber-200",
-  inconclusive: "border-soc-border bg-soc-surfaceAlt text-soc-muted",
+  true_positive: "border-red-500/25 bg-red-500/10 text-red-400",
+  benign_expected: "border-emerald-500/25 bg-emerald-500/10 text-emerald-400",
+  false_positive: "border-amber-500/25 bg-amber-500/10 text-amber-400",
+  inconclusive: "border-zinc-500/25 bg-zinc-500/10 text-zinc-400",
 };
 
 function formatSimilarityPercent(score: number): string {
@@ -40,17 +42,17 @@ function formatSimilarityPercent(score: number): string {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   }).format(clamped * 100);
-  return `${formatted}% similar`;
+  return `${formatted}%`;
 }
 
 function getSimilarityBadgeClass(score: number): string {
   if (score >= 0.88) {
-    return "border-emerald-500/50 bg-emerald-500/20 text-emerald-200";
+    return "border-emerald-500/25 bg-emerald-500/10 text-emerald-400";
   }
   if (score >= 0.7) {
-    return "border-sky-500/40 bg-sky-500/15 text-sky-200";
+    return "border-sky-500/25 bg-sky-500/10 text-sky-400";
   }
-  return "border-soc-border bg-soc-surfaceAlt text-soc-muted";
+  return "border-zinc-500/25 bg-zinc-500/10 text-zinc-400";
 }
 
 export function SocMemoryPanel({
@@ -104,28 +106,29 @@ export function SocMemoryPanel({
   return (
     <section
       aria-label="Memória do SOC"
-      className="rounded-lg border border-soc-border bg-soc-surface p-5"
+      className="rounded-md border border-white/[0.08] bg-[#13161C] p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold text-white">
-              Memória do SOC (Alertas Semelhantes)
+            <BrainCircuit className="h-4 w-4 text-emerald-400" strokeWidth={1.75} />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+              Memória do SOC · Precedentes pgvector
             </h3>
-            <span className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-200">
-              100% On-Premise • pgvector
+            <span className="rounded border border-white/[0.08] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              HNSW local
             </span>
           </div>
-          <p className="mt-1 text-xs text-soc-muted">
+          <p className="mt-1 text-xs text-zinc-400">
             {contextLabel
-              ? `${contextLabel} — precedentes encerrados por similaridade semântica para apoio à decisão N1/N2.`
-              : "Precedentes historicamente triados com alta similaridade vetorial (HNSW cosseno) para apoio à decisão N1/N2."}
+              ? `${contextLabel} — histórico encerrado por similaridade semântica.`
+              : "Precedentes encerrados com alta similaridade vetorial para apoio N1/N2."}
           </p>
         </div>
 
         {state.kind === "ready" && state.data.layer2_soft_reduction_eligible && (
-          <span className="inline-flex items-center rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200">
-            Camada 2 elegível (-15 suave • {state.data.matching_benign_count} precedentes ≥ 88%)
+          <span className="inline-flex items-center rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-emerald-400">
+            Camada 2: -15 suave ({state.data.matching_benign_count} precedentes ≥ 88%)
           </span>
         )}
       </div>
@@ -133,7 +136,7 @@ export function SocMemoryPanel({
       {state.kind === "loading" && (
         <div
           aria-live="polite"
-          className="mt-4 rounded-md border border-soc-border bg-soc-bg/50 p-4 text-xs text-soc-muted"
+          className="mt-3 rounded border border-white/[0.08] bg-[#09090B] p-3 text-xs text-zinc-400"
         >
           Consultando vetores históricos na Memória do SOC...
         </div>
@@ -142,32 +145,33 @@ export function SocMemoryPanel({
       {state.kind === "error" && (
         <div
           role="alert"
-          className="mt-4 rounded-md border border-severity-critical/40 bg-severity-critical/10 p-4 text-xs"
+          className="mt-3 rounded border border-red-500/25 bg-red-500/10 p-3 text-xs"
         >
-          <p className="font-semibold text-red-200">
-            Falha ao consultar alertas semelhantes
-          </p>
-          <p className="mt-1 text-red-100/90">{state.message}</p>
+          <p className="font-semibold text-red-300">Falha ao consultar precedentes</p>
+          <p className="mt-1 text-red-200/80">{state.message}</p>
           <button
             type="button"
             onClick={retryLoad}
-            className="mt-3 rounded border border-red-400/50 bg-red-500/20 px-3 py-1 text-xs font-semibold text-red-100 transition hover:bg-red-500/30"
+            className="mt-2.5 inline-flex items-center gap-1.5 rounded border border-red-500/30 bg-red-500/15 px-2.5 py-1 text-[11px] font-medium text-red-200 hover:bg-red-500/25"
           >
-            Tentar novamente
+            <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
+            <span>Tentar novamente</span>
           </button>
         </div>
       )}
 
       {state.kind === "ready" && state.data.items.length === 0 && (
-        <div className="mt-4 rounded-md border border-soc-border bg-soc-bg/50 p-4 text-xs text-soc-muted">
-          Nenhum alerta encerrado anterior atingiu similaridade mínima de{" "}
-          {Math.round(minSimilarity * 100)}% com este evento até o momento. Novos encerramentos
-          alimentarão automaticamente a Memória do SOC.
+        <div className="mt-3 rounded border border-white/[0.08] bg-[#09090B] p-3 text-xs text-zinc-400">
+          Nenhum alerta encerrado atingiu similaridade mínima de{" "}
+          <span className="font-mono tabular-nums text-zinc-200">
+            {Math.round(minSimilarity * 100)}%
+          </span>
+          . Novos encerramentos alimentam este índice automaticamente.
         </div>
       )}
 
       {state.kind === "ready" && state.data.items.length > 0 && (
-        <ol className="mt-4 space-y-3">
+        <ol className="mt-3 divide-y divide-white/[0.08] overflow-hidden rounded border border-white/[0.08] bg-[#09090B]">
           {state.data.items.map((item) => {
             const analystLabel =
               item.analyst_display_name ?? item.analyst_username ?? "Analista SOC";
@@ -177,60 +181,59 @@ export function SocMemoryPanel({
               item.analyst_display_name !== item.analyst_username;
 
             return (
-              <li
-                key={item.alert_id}
-                className="rounded-md border border-soc-border bg-soc-bg/60 p-4 text-xs"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
+              <li key={item.alert_id} className="p-3 text-xs transition hover:bg-[#13161C]">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-xs font-semibold ${getSimilarityBadgeClass(item.similarity_score)}`}
+                        className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${getSimilarityBadgeClass(item.similarity_score)}`}
                       >
-                        {formatSimilarityPercent(item.similarity_score)}
+                        {formatSimilarityPercent(item.similarity_score)} similar
                       </span>
                       <span
-                        className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${CLASSIFICATION_BADGE_CLASSES[item.classification]}`}
+                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${CLASSIFICATION_BADGE_CLASSES[item.classification]}`}
                       >
                         {CLASSIFICATION_LABELS[item.classification]}
                       </span>
                       <SourceToolBadge source={item.source_tool} />
                       <SeverityBadge severity={item.severity} />
-                      <RiskScoreBadge score={item.risk_score} />
+                      <RiskScoreBar score={item.risk_score} />
                     </div>
 
                     <Link
                       href={`/inbox/${encodeURIComponent(item.alert_id)}`}
-                      className="block text-sm font-semibold text-white hover:text-sky-300 hover:underline"
+                      className="block truncate text-[13px] font-medium text-zinc-100 hover:text-emerald-400"
                     >
                       {item.title}
                     </Link>
 
-                    <p className="font-mono text-[11px] text-soc-muted">
-                      {item.external_alert_id} • {item.category}
+                    <p className="font-mono text-[11px] text-zinc-500">
+                      {item.external_alert_id} · {item.category}
                     </p>
                   </div>
 
-                  <div className="text-right text-[11px] text-soc-muted">
+                  <div className="shrink-0 text-right text-[11px] text-zinc-500">
                     <p>
-                      Analista:{" "}
-                      <span className="font-semibold text-white">{analystLabel}</span>
+                      <span className="text-zinc-300">{analystLabel}</span>
                       {showUsernameTag && (
-                        <span className="ml-1 font-mono text-soc-muted">
-                          (@{item.analyst_username})
+                        <span className="ml-1 font-mono text-zinc-500">
+                          @{item.analyst_username}
                         </span>
                       )}
                     </p>
-                    <p className="mt-0.5 font-mono">
-                      Triado em {formatTimestampPtBr(item.triaged_at)}
+                    <p
+                      title={formatTimestampPtBr(item.triaged_at)}
+                      className="mt-0.5 font-mono tabular-nums"
+                    >
+                      {formatRelativeTimePtBr(item.triaged_at)}
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-3 rounded border border-soc-border/70 bg-soc-surface/70 p-2.5 text-soc-text">
-                  <span className="font-semibold text-soc-muted">Justificativa histórica: </span>
+                <p className="mt-2 rounded border border-white/[0.06] bg-[#13161C] px-2.5 py-1.5 text-xs text-zinc-300">
+                  <span className="font-medium text-zinc-400">Justificativa: </span>
                   {item.justification}
-                </div>
+                </p>
               </li>
             );
           })}

@@ -4,20 +4,36 @@ const config: Config = {
   content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: [
+          "var(--font-jetbrains-mono)",
+          "ui-monospace",
+          "SFMono-Regular",
+          "Menlo",
+          "monospace",
+        ],
+      },
       colors: {
         soc: {
-          bg: "#090d16",
-          surface: "#111827",
-          surfaceAlt: "#1a2234",
-          border: "#263148",
-          text: "#e5e7eb",
-          muted: "#94a3b8",
+          bg: "#09090B",
+          panel: "#0E1014",
+          surface: "#13161C",
+          surfaceAlt: "#1A1E26",
+          border: "rgba(255, 255, 255, 0.08)",
+          text: "#E4E4E7",
+          muted: "#A1A1AA",
+          subtle: "#71717A",
+        },
+        brand: {
+          DEFAULT: "#10B981",
+          hover: "#059669",
         },
         severity: {
-          critical: "#ef4444",
-          high: "#f97316",
-          medium: "#eab308",
-          low: "#38bdf8",
+          critical: "#EF4444",
+          high: "#F97316",
+          medium: "#F59E0B",
+          low: "#38BDF8",
         },
       },
     },

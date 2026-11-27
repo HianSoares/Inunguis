@@ -1,3 +1,5 @@
+import { AlertTriangle, Clock } from "lucide-react";
+
 import type {
   AlertSeverity,
   AlertStatus,
@@ -10,92 +12,122 @@ import type {
 export interface RiskBandMeta {
   label: "Crítico" | "Alto" | "Médio" | "Baixo";
   badgeClass: string;
+  barClass: string;
+  textClass: string;
 }
 
 export function getRiskBand(score: number): RiskBandMeta {
   if (score >= 80) {
     return {
       label: "Crítico",
-      badgeClass: "border-severity-critical/50 bg-severity-critical/15 text-red-300",
+      badgeClass: "text-red-400 bg-red-500/10 border-red-500/25",
+      barClass: "bg-red-400",
+      textClass: "text-red-400",
     };
   }
   if (score >= 60) {
     return {
       label: "Alto",
-      badgeClass: "border-severity-high/50 bg-severity-high/15 text-orange-300",
+      badgeClass: "text-orange-400 bg-orange-500/10 border-orange-500/25",
+      barClass: "bg-orange-400",
+      textClass: "text-orange-400",
     };
   }
   if (score >= 35) {
     return {
       label: "Médio",
-      badgeClass: "border-severity-medium/50 bg-severity-medium/15 text-yellow-300",
+      badgeClass: "text-amber-400 bg-amber-500/10 border-amber-500/25",
+      barClass: "bg-amber-400",
+      textClass: "text-amber-400",
     };
   }
   return {
     label: "Baixo",
-    badgeClass: "border-severity-low/50 bg-severity-low/15 text-sky-300",
+    badgeClass: "text-sky-400 bg-sky-500/10 border-sky-500/25",
+    barClass: "bg-sky-400",
+    textClass: "text-sky-400",
   };
 }
 
-export function RiskScoreBadge({ score }: { score: number }) {
-  const band = getRiskBand(score);
+export function RiskScoreBar({
+  score,
+  showLabel = false,
+}: {
+  score: number;
+  showLabel?: boolean;
+}) {
+  const clamped = Math.max(0, Math.min(100, score));
+  const band = getRiskBand(clamped);
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${band.badgeClass}`}
-    >
-      <span className="font-mono text-sm font-bold">{score}</span>
-      <span>•</span>
-      <span>{band.label}</span>
-    </span>
+    <div className="inline-flex items-center gap-2">
+      <div
+        aria-hidden="true"
+        className="h-1.5 w-11 overflow-hidden rounded-full bg-white/[0.08]"
+      >
+        <div
+          className={`h-full rounded-full ${band.barClass}`}
+          style={{ width: `${clamped}%` }}
+        />
+      </div>
+      <span className={`font-mono text-xs font-semibold tabular-nums ${band.textClass}`}>
+        {clamped}
+      </span>
+      {showLabel && (
+        <span className="text-[11px] font-medium text-zinc-400">{band.label}</span>
+      )}
+    </div>
   );
 }
 
-const SOURCE_META: Record<SourceTool, { label: string; badgeClass: string }> = {
+export function RiskScoreBadge({ score }: { score: number }) {
+  return <RiskScoreBar score={score} showLabel />;
+}
+
+const SOURCE_META: Record<SourceTool, { label: string; dotClass: string }> = {
   qradar: {
     label: "QRadar",
-    badgeClass: "border-indigo-500/40 bg-indigo-500/15 text-indigo-200",
+    dotClass: "bg-sky-400",
   },
   trend_vision_one: {
     label: "Trend V1",
-    badgeClass: "border-rose-500/40 bg-rose-500/15 text-rose-200",
+    dotClass: "bg-orange-400",
   },
   wazuh: {
     label: "Wazuh",
-    badgeClass: "border-cyan-500/40 bg-cyan-500/15 text-cyan-200",
+    dotClass: "bg-emerald-400",
   },
 };
 
 export function SourceToolBadge({ source }: { source: SourceTool }) {
   const meta = SOURCE_META[source];
   return (
-    <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}
-    >
-      {meta.label}
+    <span className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-300">
+      <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
+      <span>{meta.label}</span>
     </span>
   );
 }
 
 const SEVERITY_META: Record<AlertSeverity, { label: string; badgeClass: string }> = {
   critical: {
-    label: "Crítica",
-    badgeClass: "border-severity-critical/40 bg-severity-critical/10 text-red-300",
+    label: "Critical",
+    badgeClass: "text-red-400 bg-red-500/10 border-red-500/25",
   },
   high: {
-    label: "Alta",
-    badgeClass: "border-severity-high/40 bg-severity-high/10 text-orange-300",
+    label: "High",
+    badgeClass: "text-orange-400 bg-orange-500/10 border-orange-500/25",
   },
   medium: {
-    label: "Média",
-    badgeClass: "border-severity-medium/40 bg-severity-medium/10 text-yellow-300",
+    label: "Medium",
+    badgeClass: "text-amber-400 bg-amber-500/10 border-amber-500/25",
   },
   low: {
-    label: "Baixa",
-    badgeClass: "border-severity-low/40 bg-severity-low/10 text-sky-300",
+    label: "Low",
+    badgeClass: "text-sky-400 bg-sky-500/10 border-sky-500/25",
   },
   info: {
     label: "Info",
-    badgeClass: "border-soc-border bg-soc-surfaceAlt text-soc-muted",
+    badgeClass: "text-zinc-400 bg-zinc-500/10 border-zinc-500/25",
   },
 };
 
@@ -103,29 +135,33 @@ export function SeverityBadge({ severity }: { severity: AlertSeverity }) {
   const meta = SEVERITY_META[severity];
   return (
     <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${meta.badgeClass}`}
     >
       {meta.label}
     </span>
   );
 }
 
-const STATUS_META: Record<AlertStatus, { label: string; badgeClass: string }> = {
+const STATUS_META: Record<AlertStatus, { label: string; badgeClass: string; dotClass: string }> = {
   open: {
     label: "Aberto",
-    badgeClass: "border-sky-500/40 bg-sky-500/15 text-sky-200",
+    badgeClass: "border-sky-500/25 bg-sky-500/10 text-sky-400",
+    dotClass: "bg-sky-400",
   },
   in_progress: {
     label: "Em Triagem",
-    badgeClass: "border-amber-500/40 bg-amber-500/15 text-amber-200",
+    badgeClass: "border-amber-500/25 bg-amber-500/10 text-amber-400",
+    dotClass: "bg-amber-400",
   },
   closed: {
     label: "Encerrado",
-    badgeClass: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
+    badgeClass: "border-emerald-500/25 bg-emerald-500/10 text-emerald-400",
+    dotClass: "bg-emerald-400",
   },
   reopened: {
     label: "Reaberto",
-    badgeClass: "border-purple-500/40 bg-purple-500/15 text-purple-200",
+    badgeClass: "border-orange-500/25 bg-orange-500/10 text-orange-400",
+    dotClass: "bg-orange-400",
   },
 };
 
@@ -133,33 +169,34 @@ export function AlertStatusBadge({ status }: { status: AlertStatus }) {
   const meta = STATUS_META[status];
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${meta.badgeClass}`}
+      className={`inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
     >
-      {meta.label}
+      <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
+      <span>{meta.label}</span>
     </span>
   );
 }
 
 const TIER_META: Record<CriticalityTier, { label: string; badgeClass: string }> = {
   tier_0: {
-    label: "Tier 0 (Crítico)",
-    badgeClass: "border-severity-critical/40 bg-severity-critical/15 text-red-300",
+    label: "Tier 0",
+    badgeClass: "border-red-500/25 bg-red-500/10 text-red-400",
   },
   tier_1: {
-    label: "Tier 1 (Alto)",
-    badgeClass: "border-severity-high/40 bg-severity-high/15 text-orange-300",
+    label: "Tier 1",
+    badgeClass: "border-orange-500/25 bg-orange-500/10 text-orange-400",
   },
   tier_2: {
-    label: "Tier 2 (Médio)",
-    badgeClass: "border-severity-medium/40 bg-severity-medium/15 text-yellow-300",
+    label: "Tier 2",
+    badgeClass: "border-amber-500/25 bg-amber-500/10 text-amber-400",
   },
   tier_3: {
-    label: "Tier 3 (Baixo)",
-    badgeClass: "border-severity-low/40 bg-severity-low/15 text-sky-300",
+    label: "Tier 3",
+    badgeClass: "border-sky-500/25 bg-sky-500/10 text-sky-400",
   },
   unknown: {
-    label: "Desconhecido",
-    badgeClass: "border-soc-border bg-soc-surfaceAlt text-soc-muted",
+    label: "Unknown",
+    badgeClass: "border-zinc-500/25 bg-zinc-500/10 text-zinc-400",
   },
 };
 
@@ -167,7 +204,7 @@ export function CriticalityTierBadge({ tier }: { tier: CriticalityTier }) {
   const meta = TIER_META[tier];
   return (
     <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${meta.badgeClass}`}
     >
       {meta.label}
     </span>
@@ -176,8 +213,9 @@ export function CriticalityTierBadge({ tier }: { tier: CriticalityTier }) {
 
 export function SpikeBadge() {
   return (
-    <span className="inline-flex items-center rounded border border-severity-critical/60 bg-severity-critical/20 px-2 py-0.5 text-xs font-semibold text-red-200">
-      Quebra de Baseline (Spike)
+    <span className="inline-flex items-center gap-1 rounded border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-red-400">
+      <AlertTriangle className="h-3 w-3" strokeWidth={1.75} />
+      <span>Spike</span>
     </span>
   );
 }
@@ -191,29 +229,30 @@ export function TtlRemainingBadge({
 }) {
   if (days === null) {
     return (
-      <span className="inline-flex items-center rounded border border-soc-border bg-soc-surfaceAlt px-2 py-0.5 text-xs text-soc-muted">
-        TTL indisponível
+      <span className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400">
+        TTL N/D
       </span>
     );
   }
 
-  let badgeClass = "border-emerald-500/40 bg-emerald-500/15 text-emerald-200";
-  let label = `TTL: ${days}d restantes`;
+  let badgeClass = "border-emerald-500/25 bg-emerald-500/10 text-emerald-400";
+  let label = `${days}d`;
   if (days === 0) {
-    badgeClass = "border-severity-critical/60 bg-severity-critical/20 text-red-200";
-    label = "TTL expirado";
+    badgeClass = "border-red-500/30 bg-red-500/10 text-red-400";
+    label = "Expirado";
   } else if (days <= 5) {
-    badgeClass = "border-severity-high/50 bg-severity-high/20 text-orange-200";
+    badgeClass = "border-orange-500/25 bg-orange-500/10 text-orange-400";
   } else if (days <= 15) {
-    badgeClass = "border-severity-medium/40 bg-severity-medium/15 text-yellow-200";
+    badgeClass = "border-amber-500/25 bg-amber-500/10 text-amber-400";
   }
 
   return (
     <span
       title={expiresAt ? `Expira em ${formatTimestampPtBr(expiresAt)}` : undefined}
-      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-xs font-medium ${badgeClass}`}
+      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${badgeClass}`}
     >
-      {label}
+      <Clock className="h-3 w-3" strokeWidth={1.75} />
+      <span>TTL {label}</span>
     </span>
   );
 }
@@ -226,24 +265,20 @@ export function SpikeAlertBanner({ spikeCount }: { spikeCount: number }) {
   return (
     <div
       role="alert"
-      className="rounded-lg border border-severity-critical/60 bg-severity-critical/15 px-4 py-3 text-xs text-red-100"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-200"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-severity-critical" />
-          <p className="font-semibold text-red-200">
-            Alerta de Quebra de Baseline (Spike Detection)
-          </p>
-        </div>
-        <span className="rounded border border-severity-critical/50 bg-severity-critical/25 px-2 py-0.5 font-mono font-bold text-red-100">
-          {spikeCount} {spikeCount === 1 ? "evento crítico" : "eventos críticos"}
-        </span>
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" strokeWidth={1.75} />
+        <p>
+          <span className="font-semibold text-red-300">Quebra de Baseline (Spike): </span>
+          {spikeCount === 1
+            ? "1 alerta excedeu o limiar horário da regra aprendida, teve a supressão anulada e recebeu Risk Score ≥ 85."
+            : `${spikeCount} alertas excederam o limiar horário das regras aprendidas, tiveram a supressão anulada e receberam Risk Score ≥ 85.`}
+        </p>
       </div>
-      <p className="mt-1 text-red-100/90">
-        {spikeCount === 1
-          ? "1 alerta nesta página excedeu o limiar horário da regra aprendida, teve a supressão anulada e recebeu Risk Score ≥ 85."
-          : `${spikeCount} alertas nesta página excederam o limiar horário das regras aprendidas, tiveram a supressão anulada e receberam Risk Score ≥ 85.`}
-      </p>
+      <span className="rounded border border-red-500/30 bg-red-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-red-300">
+        {spikeCount} {spikeCount === 1 ? "spike" : "spikes"}
+      </span>
     </div>
   );
 }
@@ -271,4 +306,31 @@ export function formatTimestampPtBr(isoString: string): string {
     dateStyle: "short",
     timeStyle: "medium",
   }).format(parsed);
+}
+
+export function formatRelativeTimePtBr(isoString: string): string {
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoString;
+  }
+  const diffSeconds = Math.floor((Date.now() - parsed.getTime()) / 1000);
+  if (diffSeconds < 0) {
+    return "agora";
+  }
+  if (diffSeconds < 60) {
+    return `há ${diffSeconds}s`;
+  }
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) {
+    return `há ${diffMinutes}m`;
+  }
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return `há ${diffHours}h`;
+  }
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) {
+    return `há ${diffDays}d`;
+  }
+  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" }).format(parsed);
 }

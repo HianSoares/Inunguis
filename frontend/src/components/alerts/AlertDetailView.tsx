@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  RotateCcw,
+  UserCheck,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -8,8 +15,9 @@ import {
   AlertStatusBadge,
   CLASSIFICATION_LABELS,
   CriticalityTierBadge,
+  formatRelativeTimePtBr,
   formatTimestampPtBr,
-  RiskScoreBadge,
+  RiskScoreBar,
   SeverityBadge,
   SourceToolBadge,
   SpikeBadge,
@@ -18,6 +26,7 @@ import {
 import { CloseAlertModal } from "@/components/alerts/CloseAlertModal";
 import { CollapsibleJsonPanel } from "@/components/alerts/CollapsibleJsonPanel";
 import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
   fetchAlertDetail,
   reopenAlertToTriage,
@@ -177,15 +186,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
   };
 
   if (state.kind === "loading") {
-    return (
-      <div
-        aria-live="polite"
-        className="rounded-lg border border-soc-border bg-soc-surface p-8 text-center"
-      >
-        <p className="text-sm font-medium text-white">Carregando detalhes do alerta...</p>
-        <p className="mt-1 font-mono text-xs text-soc-muted">{alertId}</p>
-      </div>
-    );
+    return <TableSkeleton rows={5} cols={4} />;
   }
 
   if (state.kind === "error") {
@@ -193,24 +194,25 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
       <div className="space-y-4">
         <Link
           href="/inbox"
-          className="inline-flex items-center text-xs font-semibold text-sky-300 hover:underline"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100"
         >
-          ← Voltar para Inbox de Triagem
+          <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <span>Voltar para Inbox de Triagem</span>
         </Link>
         <div
           role="alert"
-          className="rounded-lg border border-severity-critical/50 bg-severity-critical/10 p-6"
+          className="rounded-md border border-red-500/25 bg-red-500/10 p-4 text-xs"
         >
-          <h3 className="text-sm font-semibold text-red-200">
+          <h3 className="font-semibold text-red-300">
             {state.statusCode === 404
               ? "Alerta não encontrado"
               : "Falha ao carregar detalhe do alerta"}
           </h3>
-          <p className="mt-1 text-xs text-red-100/90">{state.message}</p>
+          <p className="mt-1 text-red-200/80">{state.message}</p>
           <button
             type="button"
             onClick={reloadDetail}
-            className="mt-4 rounded-md border border-red-400/50 bg-red-500/20 px-3 py-1.5 text-xs font-semibold text-red-100 transition hover:bg-red-500/30"
+            className="mt-3 rounded border border-red-500/30 bg-red-500/15 px-3 py-1.5 font-medium text-red-200 hover:bg-red-500/25"
           >
             Tentar novamente
           </button>
@@ -225,13 +227,14 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
   const canReopen = isClosed || isExpectedBaseline;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/inbox"
-          className="inline-flex items-center rounded-md border border-soc-border bg-soc-surface px-3 py-1.5 text-xs font-semibold text-sky-300 transition hover:border-sky-400"
+          className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#13161C] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-[#1A1E26] hover:text-zinc-100"
         >
-          ← Voltar para Inbox de Triagem
+          <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <span>Inbox de Triagem</span>
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -240,9 +243,10 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
               type="button"
               disabled={isClaimSubmitting}
               onClick={() => void handleClaim()}
-              className="rounded-md border border-amber-500/50 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#1A1E26] px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
             >
-              {isClaimSubmitting ? "Assumindo..." : "Assumir Alerta"}
+              <UserCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>{isClaimSubmitting ? "Assumindo..." : "Assumir Alerta"}</span>
             </button>
           )}
           {!isClosed && (
@@ -252,9 +256,10 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
                 setCloseError(null);
                 setIsCloseModalOpen(true);
               }}
-              className="rounded-md border border-emerald-500/50 bg-emerald-500/20 px-4 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30"
+              className="inline-flex items-center gap-1.5 rounded bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-[#059669]"
             >
-              Encerrar Alerta
+              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Encerrar Alerta</span>
             </button>
           )}
         </div>
@@ -263,10 +268,11 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
       {actionFeedback && (
         <div
           role="status"
-          className={`rounded-lg border px-4 py-3 text-xs font-medium ${actionFeedback.kind === "success"
-              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-              : "border-severity-critical/50 bg-severity-critical/10 text-red-200"
-            }`}
+          className={`rounded-md border px-4 py-2.5 text-xs font-medium ${
+            actionFeedback.kind === "success"
+              ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+              : "border-red-500/25 bg-red-500/10 text-red-300"
+          }`}
         >
           {actionFeedback.message}
         </div>
@@ -275,87 +281,94 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
       {alert.spike_detected && (
         <div
           role="alert"
-          className="rounded-lg border border-severity-critical/60 bg-severity-critical/15 px-4 py-3 text-xs text-red-100"
+          className="flex items-start gap-2.5 rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200"
         >
-          <p className="font-semibold text-red-200">
-            Quebra de Baseline Detectada (Spike Override Ativo)
-          </p>
-          <p className="mt-1 text-red-100/90">
-            Este evento ultrapassou o limiar horário da regra aprendida associada. A
-            supressão da Camada 1 foi anulada e o Risk Score mínimo de 85 foi forçado
-            para priorização imediata na fila de triagem.
-          </p>
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" strokeWidth={1.75} />
+          <div>
+            <p className="font-semibold text-red-300">
+              Quebra de Baseline Detectada (Spike Override Ativo)
+            </p>
+            <p className="mt-0.5 text-red-200/80">
+              Este evento ultrapassou o limiar horário da regra aprendida associada. A supressão
+              da Camada 1 foi anulada e o Risk Score mínimo de 85 foi forçado.
+            </p>
+          </div>
         </div>
       )}
 
-      {/* Alert Header & Risk Breakdown */}
-      <section className="rounded-lg border border-soc-border bg-soc-surface p-5">
+      <section className="rounded-md border border-white/[0.08] bg-[#13161C] p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <RiskScoreBadge score={alert.risk_score} />
-              <SourceToolBadge source={alert.source_tool} />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <SeverityBadge severity={alert.severity} />
+              <RiskScoreBar score={alert.risk_score} showLabel />
+              <SourceToolBadge source={alert.source_tool} />
               <AlertStatusBadge status={alert.status} />
               {alert.spike_detected && <SpikeBadge />}
             </div>
-            <h2 className="text-lg font-bold text-white">{alert.title}</h2>
+            <h2 className="text-base font-semibold text-zinc-100">{alert.title}</h2>
             {alert.description && (
-              <p className="max-w-3xl text-sm text-soc-text">{alert.description}</p>
+              <p className="max-w-3xl text-xs text-zinc-400">{alert.description}</p>
             )}
           </div>
 
           <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
             <div>
-              <dt className="text-soc-muted">ID Externo</dt>
-              <dd className="font-mono text-white">{alert.external_alert_id}</dd>
+              <dt className="text-[10px] uppercase tracking-wider text-zinc-500">ID Externo</dt>
+              <dd className="font-mono text-zinc-200">{alert.external_alert_id}</dd>
             </div>
             <div>
-              <dt className="text-soc-muted">Categoria</dt>
-              <dd className="text-white">{alert.category}</dd>
+              <dt className="text-[10px] uppercase tracking-wider text-zinc-500">Categoria</dt>
+              <dd className="text-zinc-200">{alert.category}</dd>
             </div>
             <div>
-              <dt className="text-soc-muted">Evento</dt>
-              <dd className="font-mono text-white">{formatTimestampPtBr(alert.event_timestamp)}</dd>
+              <dt className="text-[10px] uppercase tracking-wider text-zinc-500">Evento</dt>
+              <dd
+                title={formatTimestampPtBr(alert.event_timestamp)}
+                className="font-mono tabular-nums text-zinc-200"
+              >
+                {formatTimestampPtBr(alert.event_timestamp)}
+              </dd>
             </div>
             <div>
-              <dt className="text-soc-muted">Ingestão</dt>
-              <dd className="font-mono text-white">{formatTimestampPtBr(alert.ingested_at)}</dd>
+              <dt className="text-[10px] uppercase tracking-wider text-zinc-500">Ingestão</dt>
+              <dd className="font-mono tabular-nums text-zinc-200">
+                {formatTimestampPtBr(alert.ingested_at)}
+              </dd>
             </div>
           </dl>
         </div>
 
-        {/* Score components */}
-        <div className="mt-5 grid gap-3 border-t border-soc-border pt-4 sm:grid-cols-4">
-          <div className="rounded-md border border-soc-border bg-soc-bg/60 p-3">
-            <p className="text-[11px] uppercase tracking-wide text-soc-muted">
+        <div className="mt-4 grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden rounded border border-white/[0.08] bg-[#09090B] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          <div className="px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">
               Severidade Base
             </p>
-            <p className="mt-1 font-mono text-base font-semibold text-white">
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
               +{alert.base_severity_score}
             </p>
           </div>
-          <div className="rounded-md border border-soc-border bg-soc-bg/60 p-3">
-            <p className="text-[11px] uppercase tracking-wide text-soc-muted">
+          <div className="px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">
               Criticidade de Ativo
             </p>
-            <p className="mt-1 font-mono text-base font-semibold text-white">
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
               +{alert.asset_criticality_score}
             </p>
           </div>
-          <div className="rounded-md border border-soc-border bg-soc-bg/60 p-3">
-            <p className="text-[11px] uppercase tracking-wide text-soc-muted">
+          <div className="px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">
               Bônus Correlação
             </p>
-            <p className="mt-1 font-mono text-base font-semibold text-white">
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
               +{alert.correlation_bonus_score}
             </p>
           </div>
-          <div className="rounded-md border border-soc-border bg-soc-bg/60 p-3">
-            <p className="text-[11px] uppercase tracking-wide text-soc-muted">
+          <div className="px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">
               Fator Histórico
             </p>
-            <p className="mt-1 font-mono text-base font-semibold text-white">
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
               {alert.historical_factor_score > 0
                 ? `-${alert.historical_factor_score}`
                 : "0"}
@@ -364,10 +377,10 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
         </div>
 
         {alert.matched_rule_id && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-soc-border bg-soc-bg/60 px-3 py-2 text-xs">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded border border-white/[0.08] bg-[#09090B] px-3.5 py-2 text-xs">
             <div>
-              <span className="text-soc-muted">Regra Camada 1 aplicada: </span>
-              <span className="font-mono font-semibold text-amber-200">
+              <span className="text-zinc-500">Regra Camada 1: </span>
+              <span className="font-mono font-medium text-amber-400">
                 {alert.matched_rule_name ?? alert.matched_rule_id}
               </span>
             </div>
@@ -379,24 +392,26 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
         )}
       </section>
 
-      {/* Reopen Form when Closed or Expected Baseline */}
       {canReopen && (
-        <section className="rounded-lg border border-purple-500/40 bg-soc-surface p-5">
-          <h3 className="text-sm font-semibold text-white">Reabrir Alerta para Triagem</h3>
-          <p className="mt-1 text-xs text-soc-muted">
+        <section className="rounded-md border border-white/[0.08] bg-[#13161C] p-4">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-200">
+            <RotateCcw className="h-3.5 w-3.5 text-orange-400" strokeWidth={1.75} />
+            <span>Reabrir Alerta para Triagem</span>
+          </h3>
+          <p className="mt-1 text-xs text-zinc-400">
             {isExpectedBaseline
-              ? "Atualmente na fila Comportamento Esperado com desconto Camada 1. "
+              ? "Atualmente em Comportamento Esperado com desconto Camada 1. "
               : `Encerrado em ${alert.closed_at ? formatTimestampPtBr(alert.closed_at) : "—"}. `}
-            Reabrir devolve o alerta para a fila principal de triagem com Risk Score restaurado.
+            Reabrir devolve o alerta à Inbox com Risk Score restaurado.
           </p>
-          <form onSubmit={(event) => void handleReopen(event)} className="mt-3 space-y-3">
+          <form onSubmit={(event) => void handleReopen(event)} className="mt-3 space-y-2.5">
             <textarea
               rows={2}
               value={reopenJustification}
               disabled={isReopenSubmitting}
               onChange={(event) => setReopenJustification(event.target.value)}
               placeholder="Justificativa para reabertura (mín. 15 caracteres)..."
-              className="w-full rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-sm text-white placeholder:text-soc-muted/60 focus:border-purple-400 focus:outline-none"
+              className="w-full rounded border border-white/[0.08] bg-[#09090B] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
             />
             <button
               type="submit"
@@ -404,7 +419,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
                 isReopenSubmitting ||
                 reopenJustification.trim().length < MIN_REOPEN_JUSTIFICATION_LENGTH
               }
-              className="rounded-md border border-purple-500/50 bg-purple-500/20 px-4 py-2 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded border border-orange-500/30 bg-orange-500/15 px-3.5 py-1.5 text-xs font-semibold text-orange-300 transition hover:bg-orange-500/25 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isReopenSubmitting ? "Reabrindo..." : "Confirmar Reabertura"}
             </button>
@@ -412,35 +427,35 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
         </section>
       )}
 
-      {/* SOC Memory Panel (Layer 2) */}
       <SocMemoryPanel alertId={alert.id} refreshKey={memoryRefreshTick} />
 
-      {/* Entities & Triage History */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-lg border border-soc-border bg-soc-surface p-5">
-          <h3 className="text-sm font-semibold text-white">Entidades Vinculadas</h3>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-md border border-white/[0.08] bg-[#13161C] p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+            Entidades Vinculadas
+          </h3>
           {alert.entities.length === 0 ? (
-            <p className="mt-3 text-xs text-soc-muted">
+            <p className="mt-3 text-xs text-zinc-500">
               Nenhuma entidade extraída para este alerta.
             </p>
           ) : (
-            <div className="mt-3 overflow-x-auto">
-              <table className="min-w-full divide-y divide-soc-border text-left text-xs">
-                <thead className="text-soc-muted">
+            <div className="mt-3 overflow-x-auto rounded border border-white/[0.08] bg-[#09090B]">
+              <table className="min-w-full divide-y divide-white/[0.08] text-left text-xs">
+                <thead className="bg-[#0E1014] text-[11px] uppercase tracking-wider text-zinc-400">
                   <tr>
-                    <th className="py-2 pr-3">Tipo</th>
-                    <th className="py-2 pr-3">Valor</th>
-                    <th className="py-2 pr-3">Papel</th>
-                    <th className="py-2">Criticidade</th>
+                    <th className="px-3 py-2 font-medium">Tipo</th>
+                    <th className="px-3 py-2 font-medium">Valor</th>
+                    <th className="px-3 py-2 font-medium">Papel</th>
+                    <th className="px-3 py-2 font-medium">Criticidade</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-soc-border">
+                <tbody className="divide-y divide-white/[0.06]">
                   {alert.entities.map((entity) => (
-                    <tr key={`${entity.id}-${entity.role}`}>
-                      <td className="py-2 pr-3 font-mono text-sky-200">{entity.entity_type}</td>
-                      <td className="py-2 pr-3 font-mono text-white">{entity.entity_value}</td>
-                      <td className="py-2 pr-3 text-soc-muted">{entity.role}</td>
-                      <td className="py-2">
+                    <tr key={`${entity.id}-${entity.role}`} className="hover:bg-[#1A1E26]/60">
+                      <td className="px-3 py-2 font-mono text-zinc-400">{entity.entity_type}</td>
+                      <td className="px-3 py-2 font-mono text-zinc-100">{entity.entity_value}</td>
+                      <td className="px-3 py-2 text-zinc-400">{entity.role}</td>
+                      <td className="px-3 py-2">
                         <CriticalityTierBadge tier={entity.criticality_tier} />
                       </td>
                     </tr>
@@ -451,39 +466,38 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
           )}
         </section>
 
-        <section className="rounded-lg border border-soc-border bg-soc-surface p-5">
-          <h3 className="text-sm font-semibold text-white">Histórico de Triagem</h3>
+        <section className="rounded-md border border-white/[0.08] bg-[#13161C] p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+            Histórico de Triagem
+          </h3>
           {alert.triage_history.length === 0 ? (
-            <p className="mt-3 text-xs text-soc-muted">
+            <p className="mt-3 text-xs text-zinc-500">
               Nenhuma ação de triagem registrada até o momento.
             </p>
           ) : (
-            <ol className="mt-3 space-y-3">
+            <ol className="mt-3 divide-y divide-white/[0.06] rounded border border-white/[0.08] bg-[#09090B] p-3">
               {alert.triage_history.map((item) => (
-                <li
-                  key={item.id}
-                  className="rounded-md border border-soc-border bg-soc-bg/60 p-3 text-xs"
-                >
+                <li key={item.id} className="py-2.5 text-xs first:pt-0 last:pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-white">
+                    <span className="font-semibold text-zinc-100">
                       {ACTION_LABELS[item.action]}
                     </span>
-                    <span className="font-mono text-soc-muted">
-                      {formatTimestampPtBr(item.created_at)}
+                    <span
+                      title={formatTimestampPtBr(item.created_at)}
+                      className="font-mono text-[11px] tabular-nums text-zinc-500"
+                    >
+                      {formatRelativeTimePtBr(item.created_at)}
                     </span>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-soc-muted">
-                    <span>Analista: {item.analyst_username ?? item.analyst_id}</span>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                    <span>{item.analyst_username ?? item.analyst_id}</span>
                     {item.classification && (
-                      <>
-                        <span>•</span>
-                        <span className="text-emerald-300">
-                          {CLASSIFICATION_LABELS[item.classification]}
-                        </span>
-                      </>
+                      <span className="text-emerald-400">
+                        · {CLASSIFICATION_LABELS[item.classification]}
+                      </span>
                     )}
                   </div>
-                  <p className="mt-2 text-soc-text">{item.justification}</p>
+                  <p className="mt-1 text-zinc-300">{item.justification}</p>
                 </li>
               ))}
             </ol>
@@ -491,8 +505,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
         </section>
       </div>
 
-      {/* Collapsible Payloads */}
-      <div className="space-y-4">
+      <div className="space-y-3">
         <CollapsibleJsonPanel
           title="Payload Normalizado (OCSF)"
           subtitle="Representação canônica Detection Finding (class_uid 2004)"

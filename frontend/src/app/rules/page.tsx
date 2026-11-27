@@ -5,8 +5,8 @@ export default function LearnedRulesPage() {
   return (
     <SocShell
       activePath="/rules"
-      title="Governança de Regras Aprendidas (Camada 1)"
-      subtitle="Aprovação N2/Engineering com TTL obrigatório (30/60/90d), limiares de spike e revogação auditável"
+      title="Regras Aprendidas (Camada 1)"
+      subtitle="Aprovação N2/Engineering com TTL (30/60/90d), limiares de spike e revogação"
     >
       <RulesGovernanceView />
     </SocShell>

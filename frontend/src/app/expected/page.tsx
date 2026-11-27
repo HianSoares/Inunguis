@@ -5,8 +5,8 @@ export default function ExpectedQueuePage() {
   return (
     <SocShell
       activePath="/expected"
-      title="Fila de Comportamento Esperado (Baseline)"
-      subtitle="Alertas roteados pela Camada 1 com TTL obrigatório e reabertura imediata para triagem"
+      title="Baseline Esperado"
+      subtitle="Alertas suprimidos pela Camada 1 com TTL obrigatório e reabertura rápida"
     >
       <ExpectedBaselineView />
     </SocShell>

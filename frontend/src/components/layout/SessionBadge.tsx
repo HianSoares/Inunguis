@@ -1,5 +1,6 @@
 "use client";
 
+import { LogIn, LogOut, User } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -45,26 +46,32 @@ export function SessionBadge() {
     return (
       <Link
         href="/login"
-        className="inline-flex items-center rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
+        className="inline-flex h-7 items-center gap-1.5 rounded border border-white/[0.08] bg-[#13161C] px-2.5 text-xs font-medium text-zinc-300 transition hover:bg-[#1A1E26] hover:text-zinc-100"
       >
-        Entrar (/login)
+        <LogIn className="h-3.5 w-3.5 text-emerald-400" strokeWidth={1.75} />
+        <span>Entrar</span>
       </Link>
     );
   }
 
   return (
-    <div className="inline-flex items-center gap-2 rounded-full border border-soc-border bg-soc-surfaceAlt px-3 py-1 text-xs">
-      <span className="font-semibold text-white">{user.display_name}</span>
-      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200">
+    <div className="inline-flex h-7 items-center gap-2 rounded border border-white/[0.08] bg-[#13161C] px-2.5 text-xs">
+      <User className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.75} />
+      <span className="max-w-[140px] truncate font-medium text-zinc-200">
+        {user.display_name}
+      </span>
+      <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
         {user.role}
       </span>
       <button
         type="button"
         disabled={isLoggingOut}
         onClick={() => void handleLogout()}
-        className="text-red-300 hover:underline disabled:opacity-50"
+        title="Encerrar sessão"
+        aria-label="Encerrar sessão"
+        className="inline-flex items-center text-zinc-400 transition hover:text-red-400 disabled:opacity-50"
       >
-        {isLoggingOut ? "Saindo..." : "Sair"}
+        <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
       </button>
     </div>
   );

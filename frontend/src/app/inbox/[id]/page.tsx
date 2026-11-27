@@ -11,8 +11,8 @@ export default async function AlertDetailPage({ params }: AlertDetailPageProps) 
   return (
     <SocShell
       activePath="/inbox"
-      title="Detalhe do Alerta & Triagem"
-      subtitle="Inspeção OCSF, entidades vinculadas, histórico e encerramento auditado"
+      title="Inspeção de Alerta"
+      subtitle="OCSF, entidades vinculadas, precedentes pgvector e trilha auditada"
     >
       <AlertDetailView alertId={id} />
     </SocShell>

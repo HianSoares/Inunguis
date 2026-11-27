@@ -1,8 +1,12 @@
 "use client";
 
+import { Check, Copy, Download, FileJson, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { formatTimestampPtBr, SourceToolBadge } from "@/components/alerts/AlertBadges";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { KpiStrip, type KpiStripItem } from "@/components/ui/KpiStrip";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { ApiClientError } from "@/lib/api-client";
 import { downloadTuningReportExport, fetchTuningReport } from "@/lib/reports-api";
 import type { SourceTool } from "@/types/alerts";
@@ -15,16 +19,16 @@ type ReportState =
 
 const PRIORITY_META: Record<TuningPriority, { label: string; badgeClass: string }> = {
   high: {
-    label: "Prioridade Alta",
-    badgeClass: "border-severity-critical/50 bg-severity-critical/15 text-red-200",
+    label: "Alta",
+    badgeClass: "border-red-500/25 bg-red-500/10 text-red-400",
   },
   medium: {
-    label: "Prioridade Média",
-    badgeClass: "border-amber-500/40 bg-amber-500/15 text-amber-200",
+    label: "Média",
+    badgeClass: "border-amber-500/25 bg-amber-500/10 text-amber-400",
   },
   low: {
-    label: "Prioridade Baixa",
-    badgeClass: "border-sky-500/40 bg-sky-500/15 text-sky-200",
+    label: "Baixa",
+    badgeClass: "border-sky-500/25 bg-sky-500/10 text-sky-400",
   },
 };
 
@@ -33,6 +37,7 @@ export function TuningReportView() {
   const [sourceFilter, setSourceFilter] = useState<SourceTool | "">("");
   const [state, setState] = useState<ReportState>({ kind: "loading" });
   const [reloadTick, setReloadTick] = useState<number>(0);
+  const [copiedRuleId, setCopiedRuleId] = useState<string | null>(null);
   const [exportFeedback, setExportFeedback] = useState<{
     kind: "success" | "error";
     message: string;
@@ -110,61 +115,117 @@ export function TuningReportView() {
     }
   };
 
+  const handleCopyRuleId = async (ruleId: string): Promise<void> => {
+    if (typeof navigator === "undefined" || !navigator.clipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(ruleId);
+      setCopiedRuleId(ruleId);
+      setTimeout(() => setCopiedRuleId(null), 1500);
+    } catch {
+      setCopiedRuleId(null);
+    }
+  };
+
+  const kpiItems: readonly KpiStripItem[] =
+    state.kind === "ready"
+      ? [
+          {
+            id: "noisy-rules",
+            label: "Candidatos a Tuning",
+            value: state.data.total_noisy_rules,
+            hint: `${days}d`,
+            tone: "amber",
+          },
+          {
+            id: "noisy-alerts",
+            label: "Alertas Benigno/FP + Baseline",
+            value: state.data.total_noisy_alerts,
+            hint: "eventos",
+            tone: "default",
+          },
+          {
+            id: "hours-saved",
+            label: "Economia Estimada",
+            value: `${state.data.total_estimated_hours_saved}h`,
+            hint: `${state.data.total_estimated_minutes_saved}m`,
+            tone: "emerald",
+          },
+          {
+            id: "generated-at",
+            label: "Gerado em",
+            value: formatTimestampPtBr(state.data.generated_at),
+            hint: `${state.data.minutes_per_alert_estimate}m/alerta`,
+            tone: "sky",
+          },
+        ]
+      : [
+          { id: "noisy-rules", label: "Candidatos a Tuning", value: "—" },
+          { id: "noisy-alerts", label: "Alertas Benigno/FP + Baseline", value: "—" },
+          { id: "hours-saved", label: "Economia Estimada", value: "—", tone: "emerald" },
+          { id: "generated-at", label: "Gerado em", value: "—" },
+        ];
+
   return (
-    <div className="space-y-6">
-      {/* Controls & Export Actions */}
-      <section className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-soc-border bg-soc-surface p-4 text-xs">
-        <div className="flex flex-wrap items-end gap-4">
-          <div>
-            <label htmlFor="tuning-days" className="block text-soc-muted">
-              Janela Analisada
-            </label>
-            <select
-              id="tuning-days"
-              value={days}
-              onChange={(event) => setDays(Number.parseInt(event.target.value, 10))}
-              className="mt-1 rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-white"
-            >
-              <option value={7}>Últimos 7 dias</option>
-              <option value={30}>Últimos 30 dias</option>
-              <option value={90}>Últimos 90 dias</option>
-            </select>
-          </div>
+    <div className="space-y-4">
+      <KpiStrip items={kpiItems} />
 
-          <div>
-            <label htmlFor="tuning-source" className="block text-soc-muted">
-              Ferramenta Origem
-            </label>
-            <select
-              id="tuning-source"
-              value={sourceFilter}
-              onChange={(event) => setSourceFilter(event.target.value as SourceTool | "")}
-              className="mt-1 rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-white"
-            >
-              <option value="">Todas (QRadar + Trend V1 + Wazuh)</option>
-              <option value="qradar">IBM QRadar</option>
-              <option value="trend_vision_one">Trend Vision One</option>
-              <option value="wazuh">Wazuh Indexer</option>
-            </select>
-          </div>
-        </div>
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#13161C] p-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            id="tuning-days"
+            aria-label="Janela analisada"
+            value={days}
+            onChange={(event) => setDays(Number.parseInt(event.target.value, 10))}
+            className="h-8 rounded border border-white/[0.08] bg-[#09090B] px-2.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+          >
+            <option value={7}>Janela: 7 dias</option>
+            <option value={30}>Janela: 30 dias</option>
+            <option value={90}>Janela: 90 dias</option>
+          </select>
 
-        <div className="flex flex-wrap gap-2">
+          <select
+            id="tuning-source"
+            aria-label="Ferramenta origem"
+            value={sourceFilter}
+            onChange={(event) => setSourceFilter(event.target.value as SourceTool | "")}
+            className="h-8 rounded border border-white/[0.08] bg-[#09090B] px-2.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+          >
+            <option value="">Fonte: Todas</option>
+            <option value="qradar">IBM QRadar</option>
+            <option value="trend_vision_one">Trend Vision One</option>
+            <option value="wazuh">Wazuh Indexer</option>
+          </select>
+
           <button
             type="button"
-            disabled={isExporting !== null}
-            onClick={() => void handleExport("csv")}
-            className="rounded-md border border-emerald-500/50 bg-emerald-500/20 px-4 py-2 font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:opacity-50"
+            onClick={reloadReport}
+            className="inline-flex h-8 items-center gap-1.5 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
           >
-            {isExporting === "csv" ? "Exportando CSV..." : "Exportar CSV Seguro"}
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>Atualizar</span>
           </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={isExporting !== null}
             onClick={() => void handleExport("json")}
-            className="rounded-md border border-sky-500/50 bg-sky-500/20 px-4 py-2 font-semibold text-sky-200 transition hover:bg-sky-500/30 disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded border border-white/[0.08] bg-[#1A1E26] px-3 text-xs font-medium text-zinc-200 transition hover:text-zinc-100 disabled:opacity-50"
           >
-            {isExporting === "json" ? "Exportando JSON..." : "Exportar JSON"}
+            <FileJson className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.75} />
+            <span>{isExporting === "json" ? "Exportando..." : "Exportar JSON"}</span>
+          </button>
+          <button
+            type="button"
+            disabled={isExporting !== null}
+            onClick={() => void handleExport("csv")}
+            className="inline-flex h-8 items-center gap-1.5 rounded bg-[#10B981] px-3 text-xs font-semibold text-zinc-950 transition hover:bg-[#059669] disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>{isExporting === "csv" ? "Exportando..." : "Exportar CSV"}</span>
           </button>
         </div>
       </section>
@@ -172,38 +233,33 @@ export function TuningReportView() {
       {exportFeedback && (
         <div
           role="status"
-          className={`rounded-lg border px-4 py-3 text-xs font-medium ${
+          className={`rounded-md border px-4 py-2.5 text-xs font-medium ${
             exportFeedback.kind === "success"
-              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-              : "border-severity-critical/50 bg-severity-critical/10 text-red-200"
+              ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+              : "border-red-500/25 bg-red-500/10 text-red-300"
           }`}
         >
           {exportFeedback.message}
         </div>
       )}
 
-      {state.kind === "loading" && (
-        <div
-          aria-live="polite"
-          className="rounded-lg border border-soc-border bg-soc-surface p-8 text-center text-sm text-soc-muted"
-        >
-          Calculando ranking de regras ruidosas e economia de triagem...
-        </div>
-      )}
+      {state.kind === "loading" && <TableSkeleton rows={6} cols={5} />}
 
       {state.kind === "error" && (
         <div
           role="alert"
-          className="rounded-lg border border-severity-critical/50 bg-severity-critical/10 p-6 text-xs"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-red-500/25 bg-red-500/10 p-4 text-xs"
         >
-          <p className="font-semibold text-red-200">
-            Falha ao carregar relatório de tuning na origem
-          </p>
-          <p className="mt-1 text-red-100/90">{state.message}</p>
+          <div>
+            <p className="font-semibold text-red-300">
+              Falha ao carregar relatório de tuning na origem
+            </p>
+            <p className="mt-0.5 text-red-200/80">{state.message}</p>
+          </div>
           <button
             type="button"
             onClick={reloadReport}
-            className="mt-3 rounded border border-red-400/50 bg-red-500/20 px-3 py-1.5 font-semibold text-red-100 hover:bg-red-500/30"
+            className="rounded border border-red-500/30 bg-red-500/15 px-3 py-1.5 font-medium text-red-200 hover:bg-red-500/25"
           >
             Tentar novamente
           </button>
@@ -212,74 +268,38 @@ export function TuningReportView() {
 
       {state.kind === "ready" && (
         <>
-          {/* KPI Summary */}
-          <section className="grid gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border border-soc-border bg-soc-surface p-4">
-              <p className="text-xs text-soc-muted">Regras Ruidosas Ranqueadas</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-white">
-                {state.data.total_noisy_rules}
-              </p>
-            </div>
-            <div className="rounded-lg border border-soc-border bg-soc-surface p-4">
-              <p className="text-xs text-soc-muted">Alertas Benigno/FP + Baseline</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-white">
-                {state.data.total_noisy_alerts}
-              </p>
-            </div>
-            <div className="rounded-lg border border-soc-border bg-soc-surface p-4">
-              <p className="text-xs text-soc-muted">Economia Estimada de Triagem</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-emerald-300">
-                {state.data.total_estimated_hours_saved}h
-              </p>
-              <p className="text-[11px] text-soc-muted">
-                ({state.data.total_estimated_minutes_saved} min •{" "}
-                {state.data.minutes_per_alert_estimate} min/alerta)
-              </p>
-            </div>
-            <div className="rounded-lg border border-soc-border bg-soc-surface p-4">
-              <p className="text-xs text-soc-muted">Gerado em</p>
-              <p className="mt-1 font-mono text-sm font-semibold text-white">
-                {formatTimestampPtBr(state.data.generated_at)}
-              </p>
-            </div>
-          </section>
-
-          {/* Breakdown by Tool */}
           {state.data.by_source.length > 0 && (
-            <section className="grid gap-3 md:grid-cols-3">
+            <section className="grid divide-y divide-white/[0.08] overflow-hidden rounded-md border border-white/[0.08] bg-[#13161C] md:grid-cols-3 md:divide-x md:divide-y-0">
               {state.data.by_source.map((summary) => (
-                <div
-                  key={summary.source_tool}
-                  className="rounded-lg border border-soc-border bg-soc-surface p-4 text-xs"
-                >
+                <div key={summary.source_tool} className="p-3.5 text-xs">
                   <div className="flex items-center justify-between">
                     <SourceToolBadge source={summary.source_tool} />
-                    <span className="font-mono font-semibold text-emerald-300">
-                      -{summary.estimated_hours_saved}h economizadas
+                    <span className="font-mono font-semibold tabular-nums text-emerald-400">
+                      -{summary.estimated_hours_saved}h
                     </span>
                   </div>
-                  <dl className="mt-3 grid grid-cols-2 gap-2">
-                    <div>
-                      <dt className="text-soc-muted">Regras Ruidosas</dt>
-                      <dd className="font-mono font-semibold text-white">
+                  <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-zinc-500">Regras</dt>
+                      <dd className="font-mono tabular-nums text-zinc-200">
                         {summary.noisy_rules_count}
                       </dd>
                     </div>
-                    <div>
-                      <dt className="text-soc-muted">Taxa de Ruído</dt>
-                      <dd className="font-mono font-semibold text-white">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-zinc-500">Ruído</dt>
+                      <dd className="font-mono tabular-nums text-zinc-200">
                         {summary.noise_rate_percent}%
                       </dd>
                     </div>
-                    <div>
-                      <dt className="text-soc-muted">Expected Baseline</dt>
-                      <dd className="font-mono text-white">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-zinc-500">Baseline</dt>
+                      <dd className="font-mono tabular-nums text-zinc-300">
                         {summary.expected_baseline_count}
                       </dd>
                     </div>
-                    <div>
-                      <dt className="text-soc-muted">Fechados Benigno/FP</dt>
-                      <dd className="font-mono text-white">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-zinc-500">Benigno/FP</dt>
+                      <dd className="font-mono tabular-nums text-zinc-300">
                         {summary.benign_or_fp_count}
                       </dd>
                     </div>
@@ -289,65 +309,88 @@ export function TuningReportView() {
             </section>
           )}
 
-          {/* Recommendations List */}
           {state.data.items.length === 0 ? (
-            <div className="rounded-lg border border-soc-border bg-soc-surface p-8 text-center text-xs text-soc-muted">
-              Nenhum padrão ruidoso encontrado na janela selecionada. Encerramentos como Falso
-              Positivo / Benigno ou alertas na fila Comportamento Esperado alimentarão este
-              ranking automaticamente.
-            </div>
+            <EmptyState
+              title="Nenhum padrão ruidoso encontrado"
+              description="Encerramentos como Falso Positivo / Benigno ou alertas na fila Comportamento Esperado alimentarão este ranking."
+            />
           ) : (
-            <div className="space-y-3">
-              {state.data.items.map((item) => {
-                const prio = PRIORITY_META[item.priority];
-                return (
-                  <article
-                    key={`${item.source_tool}-${item.fingerprint_hash}`}
-                    className="rounded-lg border border-soc-border bg-soc-surface p-5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <SourceToolBadge source={item.source_tool} />
+            <div className="overflow-x-auto rounded-md border border-white/[0.08] bg-[#13161C]">
+              <table className="min-w-full divide-y divide-white/[0.08] text-left">
+                <thead className="sticky top-0 z-10 bg-[#0E1014] text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  <tr>
+                    <th className="px-3 py-2.5">Prioridade</th>
+                    <th className="px-3 py-2.5">Fonte / Rule ID</th>
+                    <th className="px-3 py-2.5">Regra &amp; Recomendação na Origem</th>
+                    <th className="px-3 py-2.5">Ruído</th>
+                    <th className="px-3 py-2.5 text-right">Economia</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06] text-xs">
+                  {state.data.items.map((item) => {
+                    const prio = PRIORITY_META[item.priority];
+                    const isCopied = copiedRuleId === item.rule_id;
+                    return (
+                      <tr
+                        key={`${item.source_tool}-${item.fingerprint_hash}`}
+                        className="transition-colors hover:bg-[#1A1E26]/80"
+                      >
+                        <td className="whitespace-nowrap px-3 py-2.5 align-top">
                           <span
-                            className={`inline-flex items-center rounded border px-2 py-0.5 font-semibold ${prio.badgeClass}`}
+                            className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium ${prio.badgeClass}`}
                           >
                             {prio.label}
                           </span>
-                          <span className="rounded border border-soc-border bg-soc-bg px-2 py-0.5 font-mono text-soc-muted">
-                            Regra: {item.rule_id}
-                          </span>
-                          {item.learned_rule_status && (
-                            <span className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-sky-200">
-                              Camada 1: {item.learned_rule_status}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="text-sm font-semibold text-white">{item.title}</h3>
-                        <p className="font-mono text-[11px] text-soc-muted">
-                          {item.category} • Fingerprint {item.fingerprint_hash}
-                        </p>
-                      </div>
-
-                      <div className="text-right font-mono">
-                        <p className="text-sm font-bold text-emerald-300">
-                          {item.estimated_minutes_saved} min ({item.estimated_hours_saved}h)
-                        </p>
-                        <p className="text-[11px] text-soc-muted">
-                          Ruído: {item.noise_rate_percent}% ({item.total_alerts} alertas)
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-3 rounded border border-sky-500/30 bg-sky-500/10 p-3 text-soc-text">
-                      <p className="font-semibold text-sky-200">
-                        Recomendação Técnica na Origem
-                      </p>
-                      <p className="mt-1">{item.tuning_suggestion}</p>
-                    </div>
-                  </article>
-                );
-              })}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                          <div className="space-y-1">
+                            <SourceToolBadge source={item.source_tool} />
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono text-[11px] text-zinc-300">
+                                {item.rule_id}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyRuleId(item.rule_id)}
+                                title="Copiar Rule ID"
+                                className="rounded p-0.5 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                              >
+                                {isCopied ? (
+                                  <Check className="h-3 w-3 text-emerald-400" strokeWidth={1.75} />
+                                ) : (
+                                  <Copy className="h-3 w-3" strokeWidth={1.75} />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="max-w-lg px-3 py-2.5 align-top">
+                          <p className="font-medium text-zinc-100">{item.title}</p>
+                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                            {item.tuning_suggestion}
+                          </p>
+                          <p className="mt-1 font-mono text-[10px] text-zinc-500">
+                            {item.category} · {item.fingerprint_hash}
+                            {item.learned_rule_status && ` · L1: ${item.learned_rule_status}`}
+                          </p>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 align-top font-mono tabular-nums">
+                          <span className="text-zinc-200">{item.noise_rate_percent}%</span>
+                          <p className="text-[11px] text-zinc-500">
+                            {item.total_alerts} alertas
+                          </p>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right align-top font-mono font-semibold tabular-nums text-emerald-400">
+                          {item.estimated_minutes_saved} min
+                          <p className="text-[11px] font-normal text-zinc-500">
+                            {item.estimated_hours_saved}h
+                          </p>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </>

@@ -5,8 +5,8 @@ export default function IncidentsPage() {
   return (
     <SocShell
       activePath="/incidents"
-      title="Incidentes Correlacionados Cross-Tool"
-      subtitle="Visão unificada de ataques correlacionados entre QRadar, Trend Vision One e Wazuh"
+      title="Incidentes Cross-Tool"
+      subtitle="Correlação temporal multi-ferramenta por entidade pivô"
     >
       <IncidentsListView />
     </SocShell>

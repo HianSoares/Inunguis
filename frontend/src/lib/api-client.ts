@@ -1,3 +1,5 @@
+import { getBearerAuthHeader } from "@/lib/auth-session";
+import type { SourceTool } from "@/types/alerts";
 import type {
   DependencyHealthState,
   DependencyStatus,
@@ -7,6 +9,7 @@ import type {
 
 const DEFAULT_API_BASE_URL = "http://localhost:8000";
 const DEFAULT_TIMEOUT_MS = 8000;
+const SYNC_TIMEOUT_MS = 20000;
 
 export class ApiClientError extends Error {
   readonly statusCode: number | null;
@@ -16,6 +19,25 @@ export class ApiClientError extends Error {
     this.name = "ApiClientError";
     this.statusCode = statusCode;
   }
+}
+
+export interface IngestionSyncSourceSummary {
+  source_tool: SourceTool;
+  status: "ok" | "error";
+  fetched: number;
+  created: number;
+  deduplicated: number;
+  error_detail: string | null;
+}
+
+export interface IngestionSyncResponse {
+  mode: "sync" | "async";
+  mock_mode: boolean;
+  task_id: string | null;
+  total_fetched: number;
+  total_created: number;
+  total_deduplicated: number;
+  sources: IngestionSyncSourceSummary[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,6 +66,41 @@ export function isReadinessResponse(value: unknown): value is ReadinessResponse 
     typeof value.environment === "string" &&
     typeof value.timestamp === "string" &&
     isDependencyStatus(value.dependencies)
+  );
+}
+
+function isSourceSyncSummary(value: unknown): value is IngestionSyncSourceSummary {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const validTool =
+    value.source_tool === "qradar" ||
+    value.source_tool === "trend_vision_one" ||
+    value.source_tool === "wazuh";
+  const validStatus = value.status === "ok" || value.status === "error";
+  return (
+    validTool &&
+    validStatus &&
+    typeof value.fetched === "number" &&
+    typeof value.created === "number" &&
+    typeof value.deduplicated === "number" &&
+    (value.error_detail === null || value.error_detail === undefined || typeof value.error_detail === "string")
+  );
+}
+
+function isIngestionSyncResponse(value: unknown): value is IngestionSyncResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    (value.mode === "sync" || value.mode === "async") &&
+    typeof value.mock_mode === "boolean" &&
+    (value.task_id === null || value.task_id === undefined || typeof value.task_id === "string") &&
+    typeof value.total_fetched === "number" &&
+    typeof value.total_created === "number" &&
+    typeof value.total_deduplicated === "number" &&
+    Array.isArray(value.sources) &&
+    value.sources.every(isSourceSyncSummary)
   );
 }
 
@@ -130,6 +187,80 @@ export async function fetchReadinessStatus(
     throw new ApiClientError(
       "Não foi possível conectar à API FastAPI. Verifique se o backend está em execução.",
     );
+  } finally {
+    clearTimeout(timeoutId);
+    if (signal) {
+      signal.removeEventListener("abort", forwardAbort);
+    }
+  }
+}
+
+export async function triggerIngestionSync(
+  signal?: AbortSignal,
+): Promise<IngestionSyncResponse> {
+  const baseUrl = resolveApiBaseUrl();
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(), SYNC_TIMEOUT_MS);
+
+  const forwardAbort = (): void => {
+    timeoutController.abort();
+  };
+
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timeoutId);
+      throw new ApiClientError("Sincronização cancelada pelo cliente.");
+    }
+    signal.addEventListener("abort", forwardAbort, { once: true });
+  }
+
+  try {
+    const response = await fetch(`${baseUrl}/api/v1/ingestion/sync`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...getBearerAuthHeader(),
+      },
+      body: JSON.stringify({ mode: "sync" }),
+      cache: "no-store",
+      signal: timeoutController.signal,
+    });
+
+    let rawJson: unknown = null;
+    try {
+      rawJson = await response.json();
+    } catch {
+      throw new ApiClientError(
+        `Erro HTTP ${response.status} ao sincronizar conectores.`,
+        response.status,
+      );
+    }
+
+    if (!response.ok) {
+      const detail =
+        isRecord(rawJson) && typeof rawJson.detail === "string"
+          ? rawJson.detail
+          : `Erro HTTP ${response.status} ao sincronizar conectores.`;
+      throw new ApiClientError(detail, response.status);
+    }
+
+    if (!isIngestionSyncResponse(rawJson)) {
+      throw new ApiClientError(
+        "Contrato inválido retornado por /api/v1/ingestion/sync.",
+        response.status,
+      );
+    }
+
+    return rawJson;
+  } catch (err: unknown) {
+    if (err instanceof ApiClientError) {
+      throw err;
+    }
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiClientError("Tempo limite excedido ao sincronizar conectores.");
+    }
+    throw new ApiClientError("Não foi possível conectar à API FastAPI para sincronização.");
   } finally {
     clearTimeout(timeoutId);
     if (signal) {

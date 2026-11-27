@@ -1,18 +1,28 @@
 "use client";
 
+import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  formatRelativeTimePtBr,
   formatTimestampPtBr,
-  RiskScoreBadge,
+  RiskScoreBar,
   SourceToolBadge,
 } from "@/components/alerts/AlertBadges";
+import { IncidentInspectionDrawer } from "@/components/incidents/IncidentInspectionDrawer";
 import { IncidentStatusBadge } from "@/components/incidents/IncidentStatusBadge";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { KpiStrip, type KpiStripItem } from "@/components/ui/KpiStrip";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { ApiClientError } from "@/lib/api-client";
 import { fetchIncidents } from "@/lib/incidents-api";
 import type { SourceTool } from "@/types/alerts";
-import type { IncidentListResponse, IncidentStatus } from "@/types/incidents";
+import type {
+  IncidentDetail,
+  IncidentListResponse,
+  IncidentStatus,
+} from "@/types/incidents";
 
 const PAGE_LIMIT = 20;
 
@@ -30,6 +40,7 @@ export function IncidentsListView() {
   const [offset, setOffset] = useState<number>(0);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [state, setState] = useState<IncidentsState>({ kind: "loading" });
+  const [inspectedIncidentId, setInspectedIncidentId] = useState<string | null>(null);
 
   const refresh = useCallback((): void => {
     setState({ kind: "loading" });
@@ -95,294 +106,287 @@ export function IncidentsListView() {
     setAppliedSearch(searchInput.trim());
   };
 
+  const handleIncidentUpdated = useCallback((updated: IncidentDetail): void => {
+    setState((prev) => {
+      if (prev.kind !== "ready") {
+        return prev;
+      }
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          items: prev.data.items.map((item) =>
+            item.id === updated.id ? { ...item, ...updated } : item,
+          ),
+        },
+      };
+    });
+  }, []);
+
+  const items = state.kind === "ready" ? state.data.items : [];
   const totalCount =
     state.kind === "ready" ? state.data.total : state.kind === "empty" ? state.total : 0;
-  const criticalCount =
-    state.kind === "ready"
-      ? state.data.items.filter((item) => item.risk_score_max >= 80).length
-      : 0;
-  const totalCorrelatedAlerts =
-    state.kind === "ready"
-      ? state.data.items.reduce((acc, item) => acc + item.alert_count, 0)
-      : 0;
+  const criticalCount = items.filter((item) => item.risk_score_max >= 80).length;
+  const totalCorrelatedAlerts = items.reduce((acc, item) => acc + item.alert_count, 0);
+  const multiToolCount = items.filter((item) => item.source_tools.length >= 2).length;
+
+  const kpiItems: readonly KpiStripItem[] = [
+    {
+      id: "total",
+      label: "Incidentes Correlacionados",
+      value: totalCount,
+      hint: "janela 60m",
+      tone: "default",
+    },
+    {
+      id: "critical",
+      label: "Críticos (Score ≥ 80)",
+      value: criticalCount,
+      hint: "na página",
+      tone: criticalCount > 0 ? "critical" : "default",
+    },
+    {
+      id: "alerts",
+      label: "Alertas Agrupados",
+      value: totalCorrelatedAlerts,
+      hint: "na página",
+      tone: "sky",
+    },
+    {
+      id: "multitool",
+      label: "Cobertura Multi-Tool",
+      value: multiToolCount,
+      hint: "≥ 2 fontes",
+      tone: "emerald",
+    },
+  ];
+
+  const hasActiveFilters = Boolean(appliedSearch || sourceFilter || statusFilter);
 
   return (
-    <div className="space-y-6">
-      <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border border-soc-border bg-soc-surface p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-soc-muted">
-            Incidentes Correlacionados
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-white">{totalCount}</p>
-        </div>
-        <div className="rounded-lg border border-severity-critical/30 bg-soc-surface p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-soc-muted">
-            Críticos Nesta Página (Score ≥ 80)
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-red-300">{criticalCount}</p>
-        </div>
-        <div className="rounded-lg border border-sky-500/30 bg-soc-surface p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-soc-muted">
-            Alertas Agrupados (Página)
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-sky-300">
-            {totalCorrelatedAlerts}
-          </p>
-        </div>
-      </section>
+    <div className="space-y-4">
+      <KpiStrip items={kpiItems} />
 
-      <section className="rounded-lg border border-soc-border bg-soc-surface p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <form onSubmit={handleSearchSubmit} className="min-w-[220px] flex-1">
-            <label
-              htmlFor="incidents-search"
-              className="block text-xs font-medium text-soc-muted"
-            >
-              Buscar por título do incidente
-            </label>
-            <div className="mt-1 flex gap-2">
-              <input
-                id="incidents-search"
-                type="text"
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
-                placeholder="Ex.: Kerberoasting, LSASS, Lateral..."
-                className="w-full rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-sm text-white placeholder:text-soc-muted/60 focus:border-sky-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
-              >
-                Filtrar
-              </button>
-            </div>
-          </form>
+      <section className="flex flex-wrap items-center gap-2 rounded-md border border-white/[0.08] bg-[#13161C] p-2.5">
+        <form onSubmit={handleSearchSubmit} className="relative min-w-[240px] flex-1">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+            strokeWidth={1.75}
+          />
+          <input
+            id="incidents-search"
+            type="text"
+            aria-label="Buscar incidentes"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Buscar por título do incidente (Enter)..."
+            className="h-8 w-full rounded border border-white/[0.08] bg-[#09090B] pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+          />
+        </form>
 
-          <div>
-            <label
-              htmlFor="incidents-source-filter"
-              className="block text-xs font-medium text-soc-muted"
-            >
-              Ferramenta Envolvida
-            </label>
-            <select
-              id="incidents-source-filter"
-              value={sourceFilter}
-              onChange={(event) => {
-                setState({ kind: "loading" });
-                setOffset(0);
-                setSourceFilter(event.target.value as SourceTool | "");
-              }}
-              className="mt-1 rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-            >
-              <option value="">Todas as fontes</option>
-              <option value="qradar">QRadar</option>
-              <option value="trend_vision_one">Trend Vision One</option>
-              <option value="wazuh">Wazuh</option>
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="incidents-status-filter"
-              className="block text-xs font-medium text-soc-muted"
-            >
-              Status
-            </label>
-            <select
-              id="incidents-status-filter"
-              value={statusFilter}
-              onChange={(event) => {
-                setState({ kind: "loading" });
-                setOffset(0);
-                setStatusFilter(event.target.value as IncidentStatus | "");
-              }}
-              className="mt-1 rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-            >
-              <option value="">Todos</option>
-              <option value="open">Aberto</option>
-              <option value="in_progress">Em Investigação</option>
-              <option value="closed">Encerrado</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-2 text-xs font-medium text-soc-text transition hover:text-white"
-            >
-              Limpar
-            </button>
-            <button
-              type="button"
-              onClick={refresh}
-              className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-2 text-xs font-medium text-soc-text transition hover:border-sky-400 hover:text-white"
-            >
-              Atualizar
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {state.kind === "loading" && (
-        <div
-          aria-live="polite"
-          className="rounded-lg border border-soc-border bg-soc-surface p-8 text-center"
+        <select
+          id="incidents-source-filter"
+          aria-label="Ferramenta envolvida"
+          value={sourceFilter}
+          onChange={(event) => {
+            setState({ kind: "loading" });
+            setOffset(0);
+            setSourceFilter(event.target.value as SourceTool | "");
+          }}
+          className="h-8 rounded border border-white/[0.08] bg-[#09090B] px-2.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
         >
-          <p className="text-sm font-medium text-white">
-            Carregando incidentes multi-ferramenta...
-          </p>
-          <p className="mt-1 text-xs text-soc-muted">
-            Consultando correlações QRadar + Trend V1 + Wazuh em /api/v1/incidents
-          </p>
-        </div>
-      )}
+          <option value="">Fonte: Todas</option>
+          <option value="qradar">QRadar</option>
+          <option value="trend_vision_one">Trend V1</option>
+          <option value="wazuh">Wazuh</option>
+        </select>
+
+        <select
+          id="incidents-status-filter"
+          aria-label="Status do incidente"
+          value={statusFilter}
+          onChange={(event) => {
+            setState({ kind: "loading" });
+            setOffset(0);
+            setStatusFilter(event.target.value as IncidentStatus | "");
+          }}
+          className="h-8 rounded border border-white/[0.08] bg-[#09090B] px-2.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+        >
+          <option value="">Status: Todos</option>
+          <option value="open">Aberto</option>
+          <option value="in_progress">Em Investigação</option>
+          <option value="closed">Encerrado</option>
+        </select>
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="inline-flex h-8 items-center gap-1 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 text-xs font-medium text-zinc-300 transition hover:text-zinc-100"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>Limpar</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={refresh}
+          className="inline-flex h-8 items-center gap-1.5 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
+        >
+          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <span>Atualizar</span>
+        </button>
+      </section>
+
+      {state.kind === "loading" && <TableSkeleton rows={6} cols={6} />}
 
       {state.kind === "error" && (
         <div
           role="alert"
-          className="rounded-lg border border-severity-critical/50 bg-severity-critical/10 p-6"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-red-500/25 bg-red-500/10 p-4 text-xs"
         >
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-semibold text-red-200">
-                Falha ao carregar Incidentes Cross-Tool
-              </h3>
-              <p className="mt-1 text-xs text-red-100/90">{state.message}</p>
-              {state.statusCode !== null && (
-                <p className="mt-1 font-mono text-xs text-red-200/80">
-                  HTTP {state.statusCode}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={refresh}
-              className="rounded-md border border-red-400/50 bg-red-500/20 px-3 py-1.5 text-xs font-semibold text-red-100 transition hover:bg-red-500/30"
-            >
-              Tentar novamente
-            </button>
+          <div>
+            <p className="font-semibold text-red-300">
+              Falha ao carregar Incidentes Cross-Tool
+            </p>
+            <p className="mt-0.5 text-red-200/80">{state.message}</p>
+            {state.statusCode !== null && (
+              <p className="mt-0.5 font-mono text-[11px] text-red-300/75">
+                HTTP {state.statusCode}
+              </p>
+            )}
           </div>
+          <button
+            type="button"
+            onClick={refresh}
+            className="rounded border border-red-500/30 bg-red-500/15 px-3 py-1.5 font-medium text-red-200 hover:bg-red-500/25"
+          >
+            Tentar novamente
+          </button>
         </div>
       )}
 
       {state.kind === "empty" && (
-        <div className="rounded-lg border border-soc-border bg-soc-surface p-8 text-center">
-          <p className="text-sm font-semibold text-white">
-            Nenhum incidente correlacionado encontrado
-          </p>
-          <p className="mt-1 text-xs text-soc-muted">
-            Alertas de múltiplas ferramentas compartilhando IP, Host, Usuário ou Hash na
-            janela de 60 min aparecerão agrupados aqui.
-          </p>
-          {(appliedSearch || sourceFilter || statusFilter) && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="mt-4 rounded-md border border-sky-500/40 bg-sky-500/15 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
-            >
-              Limpar filtros
-            </button>
-          )}
-        </div>
+        <EmptyState
+          title="Nenhum incidente correlacionado"
+          description="Alertas de múltiplas ferramentas compartilhando IP, Host, Usuário ou Hash na janela de 60 minutos serão agrupados aqui."
+          action={
+            hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="rounded bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-[#059669]"
+              >
+                Limpar filtros
+              </button>
+            ) : undefined
+          }
+        />
       )}
 
       {state.kind === "ready" && (
         <section className="space-y-3">
-          <div className="overflow-x-auto rounded-lg border border-soc-border bg-soc-surface">
-            <table className="min-w-full divide-y divide-soc-border text-left text-sm">
-              <thead className="bg-soc-surfaceAlt/80 text-xs uppercase tracking-wider text-soc-muted">
+          <div className="overflow-x-auto rounded-md border border-white/[0.08] bg-[#13161C]">
+            <table className="min-w-full divide-y divide-white/[0.08] text-left">
+              <thead className="sticky top-0 z-10 bg-[#0E1014] text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 <tr>
-                  <th scope="col" className="px-4 py-3">
-                    Risk Score Máx
+                  <th scope="col" className="px-3 py-2.5">
+                    Status
                   </th>
-                  <th scope="col" className="px-4 py-3">
-                    Incidente & Táticas MITRE
+                  <th scope="col" className="px-3 py-2.5">
+                    Risk Máx
                   </th>
-                  <th scope="col" className="px-4 py-3">
-                    Ferramentas
+                  <th scope="col" className="px-3 py-2.5">
+                    Incidente / MITRE
                   </th>
-                  <th scope="col" className="px-4 py-3">
-                    Alertas / Status
+                  <th scope="col" className="px-3 py-2.5">
+                    Fontes
                   </th>
-                  <th scope="col" className="px-4 py-3">
+                  <th scope="col" className="px-3 py-2.5">
+                    Alertas
+                  </th>
+                  <th scope="col" className="px-3 py-2.5">
                     Último Evento
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right">
-                    Ação
+                  <th scope="col" className="px-3 py-2.5 text-right">
+                    Rota
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-soc-border">
-                {state.data.items.map((incident) => (
-                  <tr
-                    key={incident.id}
-                    className="transition hover:bg-soc-surfaceAlt/50"
-                  >
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
-                      <RiskScoreBadge score={incident.risk_score_max} />
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <div className="space-y-1">
-                        <Link
-                          href={`/incidents/${encodeURIComponent(incident.id)}`}
-                          className="font-semibold text-white hover:text-sky-300 hover:underline"
-                        >
-                          {incident.title}
-                        </Link>
+              <tbody className="divide-y divide-white/[0.06] text-xs">
+                {state.data.items.map((incident) => {
+                  const isSelected = inspectedIncidentId === incident.id;
+                  return (
+                    <tr
+                      key={incident.id}
+                      onClick={() => setInspectedIncidentId(incident.id)}
+                      className={`h-11 cursor-pointer transition-colors ${
+                        isSelected ? "bg-[#1A1E26]" : "hover:bg-[#1A1E26]/80"
+                      }`}
+                    >
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <IncidentStatusBadge status={incident.status} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <RiskScoreBar score={incident.risk_score_max} />
+                      </td>
+                      <td className="max-w-md px-3 py-2">
+                        <p className="truncate font-medium text-zinc-100">{incident.title}</p>
                         {incident.mitre_tactics.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {incident.mitre_tactics.map((tactic) => (
+                          <div className="mt-0.5 flex flex-wrap gap-1">
+                            {incident.mitre_tactics.slice(0, 3).map((tactic) => (
                               <span
                                 key={tactic}
-                                className="rounded bg-soc-surfaceAlt px-1.5 py-0.5 font-mono text-[11px] text-sky-200"
+                                className="rounded border border-white/[0.06] bg-[#09090B] px-1.5 py-0.2 font-mono text-[10px] text-zinc-400"
                               >
                                 {tactic}
                               </span>
                             ))}
                           </div>
                         )}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {incident.source_tools.map((tool) => (
-                          <SourceToolBadge key={tool} source={tool} />
-                        ))}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded border border-soc-border bg-soc-surfaceAlt px-2 py-0.5 font-mono text-xs text-white">
-                          {incident.alert_count} alertas
-                        </span>
-                        <IncidentStatusBadge status={incident.status} />
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top font-mono text-xs text-soc-muted">
-                      {formatTimestampPtBr(incident.last_seen_at)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right align-top">
-                      <Link
-                        href={`/incidents/${encodeURIComponent(incident.id)}`}
-                        className="inline-flex items-center rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {incident.source_tools.map((tool) => (
+                            <SourceToolBadge key={tool} source={tool} />
+                          ))}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-zinc-300">
+                        {incident.alert_count}
+                      </td>
+                      <td
+                        title={formatTimestampPtBr(incident.last_seen_at)}
+                        className="whitespace-nowrap px-3 py-2 font-mono text-[11px] tabular-nums text-zinc-400"
                       >
-                        Ver Timeline
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
+                        {formatRelativeTimePtBr(incident.last_seen_at)}
+                      </td>
+                      <td
+                        className="whitespace-nowrap px-3 py-2 text-right"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <Link
+                          href={`/incidents/${encodeURIComponent(incident.id)}`}
+                          title="Abrir timeline completa"
+                          className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#09090B] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#1A1E26] hover:text-zinc-100"
+                        >
+                          <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-soc-border bg-soc-surface px-4 py-3 text-xs text-soc-muted">
-            <span>
-              Exibindo {offset + 1}–{Math.min(offset + PAGE_LIMIT, state.data.total)} de{" "}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#13161C] px-4 py-2.5 text-xs text-zinc-400">
+            <span className="font-mono tabular-nums">
+              {offset + 1}–{Math.min(offset + PAGE_LIMIT, state.data.total)} de{" "}
               {state.data.total} incidentes
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={offset === 0}
@@ -390,9 +394,10 @@ export function IncidentsListView() {
                   setState({ kind: "loading" });
                   setOffset((prev) => Math.max(0, prev - PAGE_LIMIT));
                 }}
-                className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-1.5 font-medium text-soc-text transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1 font-medium text-zinc-200 transition hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Anterior
+                <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Anterior</span>
               </button>
               <button
                 type="button"
@@ -401,14 +406,21 @@ export function IncidentsListView() {
                   setState({ kind: "loading" });
                   setOffset((prev) => prev + PAGE_LIMIT);
                 }}
-                className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-1.5 font-medium text-soc-text transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1 font-medium text-zinc-200 transition hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Próxima
+                <span>Próxima</span>
+                <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </div>
           </div>
         </section>
       )}
+
+      <IncidentInspectionDrawer
+        incidentId={inspectedIncidentId}
+        onClose={() => setInspectedIncidentId(null)}
+        onIncidentUpdated={handleIncidentUpdated}
+      />
     </div>
   );
 }

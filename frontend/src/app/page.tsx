@@ -3,7 +3,11 @@ import { SystemStatusDashboard } from "@/components/status/SystemStatusDashboard
 
 export default function HomePage() {
   return (
-    <SocShell>
+    <SocShell
+      activePath="/"
+      title="Saúde da Plataforma"
+      subtitle="Prontidão local de FastAPI, PostgreSQL 16 (pgvector) e Redis 7"
+    >
       <SystemStatusDashboard />
     </SocShell>
   );

@@ -5,8 +5,8 @@ export default function InboxPage() {
   return (
     <SocShell
       activePath="/inbox"
-      title="Inbox de Triagem Priorizada"
-      subtitle="Alertas ordenados por Risk Score dinâmico (QRadar, Trend Vision One e Wazuh)"
+      title="Inbox de Triagem"
+      subtitle="Fila priorizada por Risk Score dinâmico (QRadar, Trend V1 e Wazuh)"
     >
       <TriageInboxView />
     </SocShell>

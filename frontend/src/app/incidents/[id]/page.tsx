@@ -11,8 +11,8 @@ export default async function IncidentDetailPage({ params }: IncidentDetailPageP
   return (
     <SocShell
       activePath="/incidents"
-      title="Timeline & Triagem de Incidente"
-      subtitle="Eventos correlacionados multi-ferramenta, entidades pivô e propagação auditável"
+      title="Timeline de Incidente"
+      subtitle="Eventos correlacionados cross-tool, entidades pivô e triagem unificada"
     >
       <IncidentDetailView incidentId={id} />
     </SocShell>

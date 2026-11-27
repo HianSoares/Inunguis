@@ -1,17 +1,31 @@
 "use client";
 
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import {
   AlertStatusBadge,
+  formatRelativeTimePtBr,
   formatTimestampPtBr,
-  RiskScoreBadge,
+  RiskScoreBar,
   SeverityBadge,
   SourceToolBadge,
   TtlRemainingBadge,
 } from "@/components/alerts/AlertBadges";
+import { AlertInspectionDrawer } from "@/components/alerts/AlertInspectionDrawer";
 import { ReopenAlertModal } from "@/components/alerts/ReopenAlertModal";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { KpiStrip, type KpiStripItem } from "@/components/ui/KpiStrip";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { fetchExpectedAlerts, reopenAlertToTriage } from "@/lib/alerts-api";
 import { ApiClientError } from "@/lib/api-client";
 import type {
@@ -38,6 +52,7 @@ export function ExpectedBaselineView() {
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [state, setState] = useState<ExpectedState>({ kind: "loading" });
 
+  const [inspectedAlertId, setInspectedAlertId] = useState<string | null>(null);
   const [selectedAlert, setSelectedAlert] = useState<AlertSummary | null>(null);
   const [isReopenSubmitting, setIsReopenSubmitting] = useState<boolean>(false);
   const [reopenError, setReopenError] = useState<string | null>(null);
@@ -137,46 +152,57 @@ export function ExpectedBaselineView() {
     }
   };
 
+  const items = state.kind === "ready" ? state.data.items : [];
   const totalCount =
     state.kind === "ready" ? state.data.total : state.kind === "empty" ? state.total : 0;
-  const expiringSoonCount =
-    state.kind === "ready"
-      ? state.data.items.filter(
-          (item) =>
-            item.matched_rule_ttl_remaining_days !== null &&
-            item.matched_rule_ttl_remaining_days <= 7,
-        ).length
-      : 0;
+  const expiringSoonCount = items.filter(
+    (item) =>
+      item.matched_rule_ttl_remaining_days !== null &&
+      item.matched_rule_ttl_remaining_days <= 7,
+  ).length;
+  const distinctSources = new Set(items.map((item) => item.source_tool)).size;
+
+  const kpiItems: readonly KpiStripItem[] = [
+    {
+      id: "total",
+      label: "Total Suprimidos",
+      value: totalCount,
+      hint: "expected_baseline",
+      tone: "default",
+    },
+    {
+      id: "expiring",
+      label: "TTL ≤ 7 Dias",
+      value: expiringSoonCount,
+      hint: "na página",
+      tone: expiringSoonCount > 0 ? "amber" : "default",
+    },
+    {
+      id: "discount",
+      label: "Supressão Camada 1",
+      value: "-30 pts",
+      hint: "auto-route",
+      tone: "emerald",
+    },
+    {
+      id: "sources",
+      label: "Fontes Cobertas",
+      value: distinctSources,
+      hint: "na página",
+      tone: "sky",
+    },
+  ];
+
+  const hasActiveFilters = Boolean(appliedSearch || sourceFilter || severityFilter);
 
   return (
-    <div className="space-y-6">
-      <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border border-soc-border bg-soc-surface p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-soc-muted">
-            Total em Comportamento Esperado
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-white">{totalCount}</p>
-        </div>
-        <div className="rounded-lg border border-amber-500/30 bg-soc-surface p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-soc-muted">
-            Regras com TTL ≤ 7 Dias (Página)
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-amber-300">
-            {expiringSoonCount}
-          </p>
-        </div>
-        <div className="rounded-lg border border-emerald-500/30 bg-soc-surface p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-soc-muted">
-            Supressão Camada 1
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-emerald-300">-30 pts</p>
-        </div>
-      </section>
+    <div className="space-y-4">
+      <KpiStrip items={kpiItems} />
 
       {reopenSuccess && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300"
         >
           <span>
             Alerta <strong>{reopenSuccess.title}</strong> movido para a Inbox de Triagem
@@ -184,257 +210,229 @@ export function ExpectedBaselineView() {
           </span>
           <Link
             href={`/inbox/${encodeURIComponent(reopenSuccess.alertId)}`}
-            className="rounded border border-emerald-400/50 bg-emerald-500/20 px-3 py-1 font-semibold text-white hover:bg-emerald-500/30"
+            className="rounded border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200 hover:bg-emerald-500/25"
           >
-            Abrir na Triagem →
+            Abrir na Triagem
           </Link>
         </div>
       )}
 
-      {/* Filters toolbar */}
-      <section className="rounded-lg border border-soc-border bg-soc-surface p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <form onSubmit={handleSearchSubmit} className="min-w-[220px] flex-1">
-            <label
-              htmlFor="expected-search"
-              className="block text-xs font-medium text-soc-muted"
-            >
-              Buscar por título, categoria ou ID externo
-            </label>
-            <div className="mt-1 flex gap-2">
-              <input
-                id="expected-search"
-                type="text"
-                value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)}
-                placeholder="Ex.: Scanner agendado, WZ-..."
-                className="w-full rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-sm text-white placeholder:text-soc-muted/60 focus:border-sky-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
-              >
-                Filtrar
-              </button>
-            </div>
-          </form>
+      <section className="flex flex-wrap items-center gap-2 rounded-md border border-white/[0.08] bg-[#13161C] p-2.5">
+        <form onSubmit={handleSearchSubmit} className="relative min-w-[240px] flex-1">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+            strokeWidth={1.75}
+          />
+          <input
+            id="expected-search"
+            type="text"
+            aria-label="Buscar alertas em comportamento esperado"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Buscar por título, categoria ou ID externo (Enter)..."
+            className="h-8 w-full rounded border border-white/[0.08] bg-[#09090B] pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+          />
+        </form>
 
-          <div>
-            <label
-              htmlFor="expected-source-filter"
-              className="block text-xs font-medium text-soc-muted"
-            >
-              Ferramenta Origem
-            </label>
-            <select
-              id="expected-source-filter"
-              value={sourceFilter}
-              onChange={(event) => {
-                setState({ kind: "loading" });
-                setOffset(0);
-                setSourceFilter(event.target.value as SourceTool | "");
-              }}
-              className="mt-1 rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-            >
-              <option value="">Todas as fontes</option>
-              <option value="qradar">QRadar</option>
-              <option value="trend_vision_one">Trend Vision One</option>
-              <option value="wazuh">Wazuh</option>
-            </select>
-          </div>
+        <select
+          id="expected-source-filter"
+          aria-label="Ferramenta origem"
+          value={sourceFilter}
+          onChange={(event) => {
+            setState({ kind: "loading" });
+            setOffset(0);
+            setSourceFilter(event.target.value as SourceTool | "");
+          }}
+          className="h-8 rounded border border-white/[0.08] bg-[#09090B] px-2.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+        >
+          <option value="">Fonte: Todas</option>
+          <option value="qradar">QRadar</option>
+          <option value="trend_vision_one">Trend V1</option>
+          <option value="wazuh">Wazuh</option>
+        </select>
 
-          <div>
-            <label
-              htmlFor="expected-severity-filter"
-              className="block text-xs font-medium text-soc-muted"
-            >
-              Severidade Base
-            </label>
-            <select
-              id="expected-severity-filter"
-              value={severityFilter}
-              onChange={(event) => {
-                setState({ kind: "loading" });
-                setOffset(0);
-                setSeverityFilter(event.target.value as AlertSeverity | "");
-              }}
-              className="mt-1 rounded-md border border-soc-border bg-soc-bg px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-            >
-              <option value="">Todas</option>
-              <option value="critical">Crítica</option>
-              <option value="high">Alta</option>
-              <option value="medium">Média</option>
-              <option value="low">Baixa</option>
-              <option value="info">Info</option>
-            </select>
-          </div>
+        <select
+          id="expected-severity-filter"
+          aria-label="Severidade base"
+          value={severityFilter}
+          onChange={(event) => {
+            setState({ kind: "loading" });
+            setOffset(0);
+            setSeverityFilter(event.target.value as AlertSeverity | "");
+          }}
+          className="h-8 rounded border border-white/[0.08] bg-[#09090B] px-2.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
+        >
+          <option value="">Severidade: Todas</option>
+          <option value="critical">Critical</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+          <option value="info">Info</option>
+        </select>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-2 text-xs font-medium text-soc-text transition hover:text-white"
-            >
-              Limpar
-            </button>
-            <button
-              type="button"
-              onClick={refresh}
-              className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-2 text-xs font-medium text-soc-text transition hover:border-sky-400 hover:text-white"
-            >
-              Atualizar
-            </button>
-          </div>
-        </div>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="inline-flex h-8 items-center gap-1 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 text-xs font-medium text-zinc-300 transition hover:text-zinc-100"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>Limpar</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={refresh}
+          className="inline-flex h-8 items-center gap-1.5 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
+        >
+          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <span>Atualizar</span>
+        </button>
       </section>
 
-      {state.kind === "loading" && (
-        <div
-          aria-live="polite"
-          className="rounded-lg border border-soc-border bg-soc-surface p-8 text-center"
-        >
-          <p className="text-sm font-medium text-white">
-            Carregando fila de Comportamento Esperado...
-          </p>
-          <p className="mt-1 text-xs text-soc-muted">
-            Consultando /api/v1/alerts/expected e indicadores de TTL
-          </p>
-        </div>
-      )}
+      {state.kind === "loading" && <TableSkeleton rows={6} cols={6} />}
 
       {state.kind === "error" && (
         <div
           role="alert"
-          className="rounded-lg border border-severity-critical/50 bg-severity-critical/10 p-6"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-red-500/25 bg-red-500/10 p-4 text-xs"
         >
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-semibold text-red-200">
-                Falha ao carregar fila de Comportamento Esperado
-              </h3>
-              <p className="mt-1 text-xs text-red-100/90">{state.message}</p>
-              {state.statusCode !== null && (
-                <p className="mt-1 font-mono text-xs text-red-200/80">
-                  HTTP {state.statusCode}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={refresh}
-              className="rounded-md border border-red-400/50 bg-red-500/20 px-3 py-1.5 text-xs font-semibold text-red-100 transition hover:bg-red-500/30"
-            >
-              Tentar novamente
-            </button>
+          <div>
+            <p className="font-semibold text-red-300">
+              Falha ao carregar Comportamento Esperado
+            </p>
+            <p className="mt-0.5 text-red-200/80">{state.message}</p>
+            {state.statusCode !== null && (
+              <p className="mt-0.5 font-mono text-[11px] text-red-300/75">
+                HTTP {state.statusCode}
+              </p>
+            )}
           </div>
+          <button
+            type="button"
+            onClick={refresh}
+            className="rounded border border-red-500/30 bg-red-500/15 px-3 py-1.5 font-medium text-red-200 hover:bg-red-500/25"
+          >
+            Tentar novamente
+          </button>
         </div>
       )}
 
       {state.kind === "empty" && (
-        <div className="rounded-lg border border-soc-border bg-soc-surface p-8 text-center">
-          <p className="text-sm font-semibold text-white">
-            Nenhum alerta na fila de Comportamento Esperado
-          </p>
-          <p className="mt-1 text-xs text-soc-muted">
-            Alertas associados a regras Camada 1 ativas (30/60/90 dias) aparecerão aqui.
-          </p>
-          {(appliedSearch || sourceFilter || severityFilter) && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="mt-4 rounded-md border border-sky-500/40 bg-sky-500/15 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
-            >
-              Limpar filtros
-            </button>
-          )}
-        </div>
+        <EmptyState
+          title="Nenhum alerta em Comportamento Esperado"
+          description="Alertas associados a regras Camada 1 ativas (TTL 30/60/90d) aparecerão suprimidos aqui."
+          action={
+            hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="rounded bg-[#10B981] px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-[#059669]"
+              >
+                Limpar filtros
+              </button>
+            ) : undefined
+          }
+        />
       )}
 
       {state.kind === "ready" && (
         <section className="space-y-3">
-          <div className="overflow-x-auto rounded-lg border border-soc-border bg-soc-surface">
-            <table className="min-w-full divide-y divide-soc-border text-left text-sm">
-              <thead className="bg-soc-surfaceAlt/80 text-xs uppercase tracking-wider text-soc-muted">
+          <div className="overflow-x-auto rounded-md border border-white/[0.08] bg-[#13161C]">
+            <table className="min-w-full divide-y divide-white/[0.08] text-left">
+              <thead className="sticky top-0 z-10 bg-[#0E1014] text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                 <tr>
-                  <th scope="col" className="px-4 py-3">
+                  <th scope="col" className="px-3 py-2.5">
+                    Severidade
+                  </th>
+                  <th scope="col" className="px-3 py-2.5">
                     Risk Score
                   </th>
-                  <th scope="col" className="px-4 py-3">
-                    Alerta & Regra Vinculada
+                  <th scope="col" className="px-3 py-2.5">
+                    Alerta &amp; Regra Camada 1
                   </th>
-                  <th scope="col" className="px-4 py-3">
+                  <th scope="col" className="px-3 py-2.5">
                     Fonte / Status
                   </th>
-                  <th scope="col" className="px-4 py-3">
+                  <th scope="col" className="px-3 py-2.5">
                     TTL Restante
                   </th>
-                  <th scope="col" className="px-4 py-3">
+                  <th scope="col" className="px-3 py-2.5">
                     Evento
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right">
+                  <th scope="col" className="px-3 py-2.5 text-right">
                     Ações
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-soc-border">
+              <tbody className="divide-y divide-white/[0.06] text-xs">
                 {state.data.items.map((alert) => (
-                  <tr key={alert.id} className="transition hover:bg-soc-surfaceAlt/50">
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
-                      <RiskScoreBadge score={alert.risk_score} />
+                  <tr
+                    key={alert.id}
+                    onClick={() => setInspectedAlertId(alert.id)}
+                    className="h-11 cursor-pointer transition-colors hover:bg-[#1A1E26]/80"
+                  >
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <SeverityBadge severity={alert.severity} />
                     </td>
-                    <td className="px-4 py-3 align-top">
-                      <div className="space-y-1">
-                        <Link
-                          href={`/inbox/${encodeURIComponent(alert.id)}`}
-                          className="font-semibold text-white hover:text-sky-300 hover:underline"
-                        >
-                          {alert.title}
-                        </Link>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-soc-muted">
-                          <span className="font-mono">{alert.external_alert_id}</span>
-                          <span>•</span>
-                          <span>{alert.category}</span>
-                        </div>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <RiskScoreBar score={alert.risk_score} />
+                    </td>
+                    <td className="max-w-md px-3 py-2">
+                      <p className="truncate font-medium text-zinc-100">{alert.title}</p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-zinc-500">
+                        <span>{alert.external_alert_id}</span>
+                        <span>·</span>
+                        <span className="font-sans">{alert.category}</span>
                         {alert.matched_rule_name && (
-                          <p className="font-mono text-[11px] text-amber-200/90">
-                            Regra: {alert.matched_rule_name}
-                          </p>
+                          <>
+                            <span>·</span>
+                            <span className="text-amber-400">{alert.matched_rule_name}</span>
+                          </>
                         )}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <div className="flex items-center gap-1.5">
                         <SourceToolBadge source={alert.source_tool} />
-                        <SeverityBadge severity={alert.severity} />
                         <AlertStatusBadge status={alert.status} />
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
+                    <td className="whitespace-nowrap px-3 py-2">
                       <TtlRemainingBadge
                         days={alert.matched_rule_ttl_remaining_days}
                         expiresAt={alert.matched_rule_expires_at}
                       />
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top font-mono text-xs text-soc-muted">
-                      {formatTimestampPtBr(alert.event_timestamp)}
+                    <td
+                      title={formatTimestampPtBr(alert.event_timestamp)}
+                      className="whitespace-nowrap px-3 py-2 font-mono text-[11px] tabular-nums text-zinc-400"
+                    >
+                      {formatRelativeTimePtBr(alert.event_timestamp)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right align-top">
-                      <div className="inline-flex items-center gap-2">
+                    <td
+                      className="whitespace-nowrap px-3 py-2 text-right"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
                             setReopenError(null);
                             setSelectedAlert(alert);
                           }}
-                          className="rounded-md border border-purple-500/50 bg-purple-500/20 px-3 py-1.5 text-xs font-semibold text-purple-200 transition hover:bg-purple-500/30"
+                          className="inline-flex items-center gap-1 rounded border border-orange-500/30 bg-orange-500/10 px-2 py-1 text-[11px] font-medium text-orange-300 transition hover:bg-orange-500/20"
                         >
-                          Reabrir na Triagem
+                          <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                          <span>Reabrir</span>
                         </button>
                         <Link
                           href={`/inbox/${encodeURIComponent(alert.id)}`}
-                          className="rounded-md border border-soc-border bg-soc-surfaceAlt px-2.5 py-1.5 text-xs font-medium text-soc-text hover:text-white"
+                          title="Abrir página completa"
+                          className="inline-flex items-center rounded border border-white/[0.08] bg-[#09090B] px-2 py-1 text-[11px] text-zinc-300 transition hover:bg-[#1A1E26] hover:text-zinc-100"
                         >
-                          Detalhes
+                          <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
                         </Link>
                       </div>
                     </td>
@@ -444,12 +442,12 @@ export function ExpectedBaselineView() {
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-soc-border bg-soc-surface px-4 py-3 text-xs text-soc-muted">
-            <span>
-              Exibindo {offset + 1}–{Math.min(offset + PAGE_LIMIT, state.data.total)} de{" "}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#13161C] px-4 py-2.5 text-xs text-zinc-400">
+            <span className="font-mono tabular-nums">
+              {offset + 1}–{Math.min(offset + PAGE_LIMIT, state.data.total)} de{" "}
               {state.data.total} alertas
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={offset === 0}
@@ -457,9 +455,10 @@ export function ExpectedBaselineView() {
                   setState({ kind: "loading" });
                   setOffset((prev) => Math.max(0, prev - PAGE_LIMIT));
                 }}
-                className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-1.5 font-medium text-soc-text transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1 font-medium text-zinc-200 transition hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Anterior
+                <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Anterior</span>
               </button>
               <button
                 type="button"
@@ -468,9 +467,10 @@ export function ExpectedBaselineView() {
                   setState({ kind: "loading" });
                   setOffset((prev) => prev + PAGE_LIMIT);
                 }}
-                className="rounded-md border border-soc-border bg-soc-surfaceAlt px-3 py-1.5 font-medium text-soc-text transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-[#1A1E26] px-2.5 py-1 font-medium text-zinc-200 transition hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Próxima
+                <span>Próxima</span>
+                <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </div>
           </div>
@@ -485,6 +485,12 @@ export function ExpectedBaselineView() {
         errorMessage={reopenError}
         onCloseModal={() => setSelectedAlert(null)}
         onConfirmReopen={handleConfirmReopen}
+      />
+
+      <AlertInspectionDrawer
+        alertId={inspectedAlertId}
+        onClose={() => setInspectedAlertId(null)}
+        onAlertUpdated={() => refresh()}
       />
     </div>
   );
