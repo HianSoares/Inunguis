@@ -36,6 +36,19 @@ _BLOCKED_METADATA_IPS: frozenset[str] = frozenset(
 )
 
 
+def is_placeholder_or_empty(value: str | None) -> bool:
+    """Return True if a connector setting is empty or still uses an example placeholder."""
+    if value is None:
+        return True
+    cleaned = value.strip()
+    if not cleaned:
+        return True
+    upper = cleaned.upper()
+    if upper.startswith("CHANGE_ME"):
+        return True
+    return ".corp.example" in cleaned.lower()
+
+
 class ConnectorError(Exception):
     """Base exception for SIEM/EDR/XDR connector errors."""
 
@@ -149,6 +162,7 @@ class BaseConnector(ABC):
     """Abstract resilient connector supporting live HTTP API and offline mock mode."""
 
     source_tool: SourceTool
+    supports_state_reconciliation: bool = False
 
     def __init__(
         self,
@@ -166,6 +180,10 @@ class BaseConnector(ABC):
         self._transport = transport
         self._retry_attempts = retry_attempts
         self._retry_base_wait = retry_base_wait
+
+    def is_configured(self) -> bool:
+        """Return True if connector is ready to execute (always True in mock mode)."""
+        return self._settings.ingestion_mock_mode
 
     @abstractmethod
     def _get_base_url(self) -> str:

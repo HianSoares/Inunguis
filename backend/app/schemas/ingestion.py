@@ -25,10 +25,11 @@ class SourceSyncSummary(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     source_tool: SourceTool
-    status: Literal["ok", "error"]
+    status: Literal["ok", "error", "skipped"]
     fetched: int = 0
     created: int = 0
     deduplicated: int = 0
+    auto_closed: int = 0
     error_detail: str | None = None
 
 
@@ -40,7 +41,9 @@ class SyncResponse(BaseModel):
     mode: Literal["sync", "async"]
     mock_mode: bool
     task_id: str | None = None
+    skipped_due_to_lock: bool = False
     total_fetched: int = 0
     total_created: int = 0
     total_deduplicated: int = 0
+    total_auto_closed: int = 0
     sources: list[SourceSyncSummary] = Field(default_factory=list)

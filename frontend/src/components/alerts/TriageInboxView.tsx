@@ -24,11 +24,12 @@ import type {
   AlertDetail,
   AlertListResponse,
   AlertSeverity,
-  AlertStatus,
+  AlertStatusFilter,
   SourceTool,
 } from "@/types/alerts";
 
 const PAGE_LIMIT = 20;
+const AUTO_POLL_INTERVAL_MS = 30000;
 
 type InboxState =
   | { kind: "loading" }
@@ -41,9 +42,10 @@ export function TriageInboxView() {
   const [appliedSearch, setAppliedSearch] = useState<string>("");
   const [sourceFilter, setSourceFilter] = useState<SourceTool | "">("");
   const [severityFilter, setSeverityFilter] = useState<AlertSeverity | "">("");
-  const [statusFilter, setStatusFilter] = useState<AlertStatus | "">("");
+  const [statusFilter, setStatusFilter] = useState<AlertStatusFilter | "">("active");
   const [offset, setOffset] = useState<number>(0);
   const [refreshTick, setRefreshTick] = useState<number>(0);
+  const [silentRefreshTick, setSilentRefreshTick] = useState<number>(0);
   const [state, setState] = useState<InboxState>({ kind: "loading" });
   const [inspectedAlertId, setInspectedAlertId] = useState<string | null>(null);
 
@@ -58,7 +60,7 @@ export function TriageInboxView() {
     setAppliedSearch("");
     setSourceFilter("");
     setSeverityFilter("");
-    setStatusFilter("");
+    setStatusFilter("active");
     setOffset(0);
     setRefreshTick((prev) => prev + 1);
   }, []);
@@ -105,7 +107,33 @@ export function TriageInboxView() {
     return () => {
       controller.abort();
     };
-  }, [appliedSearch, sourceFilter, severityFilter, statusFilter, offset, refreshTick]);
+  }, [
+    appliedSearch,
+    sourceFilter,
+    severityFilter,
+    statusFilter,
+    offset,
+    refreshTick,
+    silentRefreshTick,
+  ]);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setSilentRefreshTick((prev) => prev + 1);
+      }
+    }, AUTO_POLL_INTERVAL_MS);
+
+    const handleManualSyncCompleted = (): void => {
+      setSilentRefreshTick((prev) => prev + 1);
+    };
+    window.addEventListener("inunguis:sync-completed", handleManualSyncCompleted);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("inunguis:sync-completed", handleManualSyncCompleted);
+    };
+  }, []);
 
   const handleSearchSubmit = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -143,7 +171,7 @@ export function TriageInboxView() {
   const kpiItems: readonly KpiStripItem[] = [
     {
       id: "total",
-      label: "Total na Fila",
+      label: statusFilter === "active" ? "Ativos na Fila" : "Total na Fila",
       value: totalCount,
       hint: "triage queue",
       tone: "default",
@@ -172,7 +200,7 @@ export function TriageInboxView() {
   ];
 
   const hasActiveFilters = Boolean(
-    appliedSearch || sourceFilter || severityFilter || statusFilter,
+    appliedSearch || sourceFilter || severityFilter || statusFilter !== "active",
   );
 
   return (
@@ -239,15 +267,16 @@ export function TriageInboxView() {
           onChange={(event) => {
             setState({ kind: "loading" });
             setOffset(0);
-            setStatusFilter(event.target.value as AlertStatus | "");
+            setStatusFilter(event.target.value as AlertStatusFilter | "");
           }}
           className="h-8 rounded border border-white/[0.08] bg-[#09090B] px-2.5 text-xs text-zinc-200 focus:border-emerald-500 focus:outline-none"
         >
+          <option value="active">Status: Ativos (Abertos / Em Triagem)</option>
           <option value="">Status: Todos</option>
           <option value="open">Aberto</option>
           <option value="in_progress">Em Triagem</option>
           <option value="reopened">Reaberto</option>
-          <option value="closed">Encerrado</option>
+          <option value="closed">Fechados</option>
         </select>
 
         {hasActiveFilters && (
@@ -260,6 +289,14 @@ export function TriageInboxView() {
             <span>Limpar</span>
           </button>
         )}
+
+        <span
+          title="Atualização silenciosa automática a cada 30 segundos"
+          className="hidden h-8 items-center gap-1.5 rounded border border-white/[0.08] bg-[#09090B] px-2.5 font-mono text-[11px] text-zinc-400 sm:inline-flex"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+          <span>Auto 30s</span>
+        </span>
 
         <button
           type="button"
@@ -353,12 +390,13 @@ export function TriageInboxView() {
                     <tr
                       key={alert.id}
                       onClick={() => setInspectedAlertId(alert.id)}
-                      className={`h-11 cursor-pointer transition-colors ${isSelected
+                      className={`h-11 cursor-pointer transition-colors ${
+                        isSelected
                           ? "bg-[#1A1E26]"
                           : alert.spike_detected
                             ? "border-l-2 border-l-red-500 bg-red-500/[0.04] hover:bg-red-500/[0.08]"
                             : "hover:bg-[#1A1E26]/80"
-                        }`}
+                      }`}
                     >
                       <td className="whitespace-nowrap px-3 py-2">
                         <SeverityBadge severity={alert.severity} />

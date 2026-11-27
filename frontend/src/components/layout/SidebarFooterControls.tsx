@@ -10,7 +10,7 @@ import type { SourceTool } from "@/types/alerts";
 interface ConnectorUiState {
   key: SourceTool;
   label: string;
-  status: "healthy" | "error";
+  status: "healthy" | "error" | "skipped";
 }
 
 const INITIAL_CONNECTORS: readonly ConnectorUiState[] = [
@@ -33,8 +33,23 @@ export function SidebarFooterControls() {
     setSyncMessage(null);
     try {
       const result = await triggerIngestionSync();
-      const statusMap = new Map<SourceTool, "healthy" | "error">(
-        result.sources.map((src) => [src.source_tool, src.status === "ok" ? "healthy" : "error"]),
+      if (result.skipped_due_to_lock) {
+        setSyncMessage({
+          kind: "ok",
+          text: "Sync já em execução",
+        });
+        return;
+      }
+
+      const statusMap = new Map<SourceTool, "healthy" | "error" | "skipped">(
+        result.sources.map((src) => [
+          src.source_tool,
+          src.status === "ok"
+            ? "healthy"
+            : src.status === "skipped"
+              ? "skipped"
+              : "error",
+        ]),
       );
       setConnectors((prev) =>
         prev.map((conn) => ({
@@ -42,10 +57,21 @@ export function SidebarFooterControls() {
           status: statusMap.get(conn.key) ?? conn.status,
         })),
       );
+
+      const parts = [`+${result.total_created} novos`];
+      if (result.total_auto_closed > 0) {
+        parts.push(`${result.total_auto_closed} fechados`);
+      } else {
+        parts.push(`${result.total_deduplicated} dedup`);
+      }
+
       setSyncMessage({
         kind: "ok",
-        text: `+${result.total_created} novos · ${result.total_deduplicated} dedup`,
+        text: parts.join(" · "),
       });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("inunguis:sync-completed"));
+      }
     } catch (err: unknown) {
       const text =
         err instanceof ApiClientError
@@ -89,14 +115,21 @@ export function SidebarFooterControls() {
             >
               <span className="flex items-center gap-1.5">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    connector.status === "healthy" ? "bg-[#10B981]" : "bg-red-400"
-                  }`}
+                  className={`h-1.5 w-1.5 rounded-full ${connector.status === "healthy"
+                      ? "bg-[#10B981]"
+                      : connector.status === "skipped"
+                        ? "bg-zinc-600"
+                        : "bg-red-400"
+                    }`}
                 />
                 <span>{connector.label}</span>
               </span>
               <span className="font-mono text-[10px] text-zinc-500">
-                {connector.status === "healthy" ? "ok" : "err"}
+                {connector.status === "healthy"
+                  ? "ok"
+                  : connector.status === "skipped"
+                    ? "off"
+                    : "err"}
               </span>
             </li>
           ))}
@@ -105,11 +138,10 @@ export function SidebarFooterControls() {
         {syncMessage && (
           <p
             role="status"
-            className={`mt-2 truncate rounded border px-2 py-1 font-mono text-[10px] tabular-nums ${
-              syncMessage.kind === "ok"
+            className={`mt-2 truncate rounded border px-2 py-1 font-mono text-[10px] tabular-nums ${syncMessage.kind === "ok"
                 ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
                 : "border-red-500/25 bg-red-500/10 text-red-300"
-            }`}
+              }`}
             title={syncMessage.text}
           >
             {syncMessage.text}
@@ -165,7 +197,7 @@ export function SidebarFooterControls() {
                     INUNGUIS <span className="font-mono text-xs text-emerald-400">SOAR</span>
                   </p>
                   <p className="mt-1 text-zinc-400">
-                    Triagem unificada cross-tool, detecção de quebra de baseline e memória semântica local.
+                    Triagem unificada cross-tool, reconciliação automática de estado e memória semântica local.
                   </p>
                 </div>
               </div>

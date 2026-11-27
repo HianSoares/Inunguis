@@ -47,7 +47,8 @@ class Settings(BaseSettings):
 
     ingestion_mock_mode: bool = True
     ingestion_manual_sync_enabled: bool = True
-    ingestion_poll_interval_seconds: int = 300
+    ingestion_poll_interval_seconds: int = 60
+    ingestion_lock_ttl_seconds: int = 180
     ttl_expiration_interval_seconds: int = 3600
     correlation_window_minutes: int = 60
     spike_window_minutes: int = 60

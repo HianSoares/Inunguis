@@ -1,4 +1,4 @@
-"""Tests for QRadar, Trend Vision One, and Wazuh connectors, anti-SSRF, retry, and CB."""
+"""Tests for QRadar, Trend Vision One, and Wazuh connectors, pagination, anti-SSRF, retry, CB."""
 
 import httpx
 import pytest
@@ -51,6 +51,28 @@ async def test_mock_mode_loads_all_three_connectors() -> None:
         SourceTool.TREND_VISION_ONE,
         SourceTool.WAZUH,
     }
+
+
+def test_connectors_is_configured_skips_placeholders_in_live_mode() -> None:
+    placeholder_settings = Settings(
+        _env_file=None,
+        ingestion_mock_mode=False,
+        qradar_base_url="https://qradar.corp.example",
+        qradar_sec_token=SecretStr("CHANGE_ME_QRADAR_TOKEN"),
+        trend_v1_base_url="https://api.xdr.trendmicro.com",
+        trend_v1_api_token=SecretStr("CHANGE_ME_TREND_V1_TOKEN"),
+        wazuh_indexer_url="https://wazuh-indexer.corp.example:9200",
+        wazuh_indexer_user="hub_soar_reader",
+        wazuh_indexer_password=SecretStr("CHANGE_ME_WAZUH_PASSWORD"),
+    )
+    assert QRadarConnector(placeholder_settings).is_configured() is False
+    assert TrendVisionOneConnector(placeholder_settings).is_configured() is False
+    assert WazuhConnector(placeholder_settings).is_configured() is False
+
+    live = _live_settings()
+    assert QRadarConnector(live).is_configured() is True
+    assert TrendVisionOneConnector(live).is_configured() is True
+    assert WazuhConnector(live).is_configured() is True
 
 
 @pytest.mark.parametrize(
@@ -141,6 +163,113 @@ async def test_live_connectors_parse_mocked_http_responses() -> None:
     assert qr[0].external_alert_id == "QR-OFF-9901"
     assert tv[0].external_alert_id == "WB-LIVE-1"
     assert wz[0].external_alert_id == "WZ-wz-live-1"
+
+
+async def test_qradar_paginates_all_open_offenses_via_range_header() -> None:
+    settings = _live_settings()
+    seen_ranges: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_ranges.append(request.headers.get("Range", ""))
+        assert request.url.params.get("filter") == "status=OPEN"
+        if request.headers.get("Range") == "items=0-199":
+            batch = [
+                {
+                    "id": i,
+                    "description": f"Offense {i}",
+                    "severity": 6,
+                    "start_time": "2026-11-24T15:00:00Z",
+                }
+                for i in range(1, 201)
+            ]
+            return httpx.Response(200, json=batch)
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": 201,
+                    "description": "Offense 201",
+                    "severity": 8,
+                    "start_time": "2026-11-24T15:05:00Z",
+                }
+            ],
+        )
+
+    connector = QRadarConnector(settings, transport=httpx.MockTransport(handler))
+    alerts = await connector.fetch_normalized_alerts()
+
+    assert seen_ranges == ["items=0-199", "items=200-399"]
+    assert len(alerts) == 201
+    assert alerts[-1].external_alert_id == "QR-OFF-201"
+
+
+async def test_trend_paginates_next_link_filters_closed_and_blocks_ssrf_host() -> None:
+    settings = _live_settings()
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        assert "investigationStatus eq 'New'" in request.headers.get("TMV1-Filter", "")
+        if calls == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "id": "WB-OPEN-1",
+                            "model": "Open Alert",
+                            "severity": "high",
+                            "investigationStatus": "New",
+                            "createdDateTime": "2026-11-24T15:00:00Z",
+                        },
+                        {
+                            "id": "WB-CLOSED-1",
+                            "model": "Closed Alert",
+                            "severity": "low",
+                            "investigationStatus": "Closed",
+                            "createdDateTime": "2026-11-24T15:00:00Z",
+                        },
+                    ],
+                    "nextLink": "https://xdr.corp.local/v3.0/workbench/alerts?skipToken=p2",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": "WB-OPEN-2",
+                        "model": "Page 2 Alert",
+                        "severity": "medium",
+                        "investigationStatus": "In Progress",
+                        "createdDateTime": "2026-11-24T15:05:00Z",
+                    }
+                ]
+            },
+        )
+
+    alerts = await TrendVisionOneConnector(
+        settings, transport=httpx.MockTransport(handler)
+    ).fetch_normalized_alerts()
+    assert calls == 2
+    assert [a.external_alert_id for a in alerts] == ["WB-OPEN-1", "WB-OPEN-2"]
+
+    ssrf_connector = TrendVisionOneConnector(
+        settings,
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                200,
+                json={
+                    "items": [],
+                    "nextLink": "https://evil.attacker.local/steal-token",
+                },
+            )
+        ),
+        retry_attempts=1,
+    )
+    with pytest.raises(PermanentConnectorError, match="nextLink host mismatch"):
+        await ssrf_connector.fetch_normalized_alerts()
 
 
 async def test_connector_retries_transient_errors_and_succeeds() -> None:

@@ -1,7 +1,7 @@
 """Alerts API router for prioritized triage inbox, expected queue, details, and workflow."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
@@ -46,7 +46,7 @@ async def list_alerts(
     queue_type: QueueType | None = None,
     severity: AlertSeverity | None = None,
     source_tool: SourceTool | None = None,
-    status_filter: Annotated[AlertStatus | None, Query(alias="status")] = None,
+    status_filter: Annotated[AlertStatus | Literal["active"] | None, Query(alias="status")] = None,
     search: Annotated[str | None, Query(max_length=128)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -95,7 +95,7 @@ async def list_expected_baseline_alerts(
     redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
     severity: AlertSeverity | None = None,
     source_tool: SourceTool | None = None,
-    status_filter: Annotated[AlertStatus | None, Query(alias="status")] = None,
+    status_filter: Annotated[AlertStatus | Literal["active"] | None, Query(alias="status")] = None,
     search: Annotated[str | None, Query(max_length=128)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,

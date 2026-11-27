@@ -3,6 +3,7 @@
 import os
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -178,6 +179,11 @@ async def test_alerts_inbox_ordering_filters_and_like_escape_in_postgres(
         assert r_tool.json()["total"] == 1
         assert r_tool.json()["items"][0]["external_alert_id"] == "TV1-MED-1"
 
+        # Default active filter excludes closed alerts
+        r_active = await client.get("/api/v1/alerts", params={"status": "active"})
+        assert r_active.status_code == 200
+        assert r_active.json()["total"] == 3
+
 
 @pytest.mark.skipif(
     not _DATABASE_URL,
@@ -311,3 +317,31 @@ async def test_alert_detail_and_triage_lifecycle_in_postgres(
             },
         )
         assert r_bad_analyst.status_code == 404
+
+
+async def test_alert_repository_status_active_filter_unit() -> None:
+    """Verify status='active' translates to IN ('open', 'in_progress', 'reopened')."""
+    captured_stmt: dict[str, Any] = {}
+
+    class _FakeSession:
+        async def scalar(self, stmt: Any) -> int:
+            captured_stmt["count_sql"] = str(stmt.compile(compile_kwargs={"literal_binds": True}))
+            return 0
+
+        async def scalars(self, stmt: Any) -> Any:
+            captured_stmt["select_sql"] = str(stmt.compile(compile_kwargs={"literal_binds": True}))
+
+            class _Res:
+                def all(self) -> list[Alert]:
+                    return []
+
+            return _Res()
+
+    repo = AlertRepository(_FakeSession())  # type: ignore[arg-type]
+    items, total = await repo.list_alerts(status="active")
+    assert items == []
+    assert total == 0
+    assert "'open'" in captured_stmt["select_sql"]
+    assert "'in_progress'" in captured_stmt["select_sql"]
+    assert "'reopened'" in captured_stmt["select_sql"]
+    assert "'closed'" not in captured_stmt["select_sql"]

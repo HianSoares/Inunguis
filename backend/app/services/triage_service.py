@@ -3,6 +3,7 @@
 import math
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -89,7 +90,7 @@ class TriageService:
         queue_type: QueueType | None = None,
         severity: AlertSeverity | None = None,
         source_tool: SourceTool | None = None,
-        status: AlertStatus | None = None,
+        status: AlertStatus | Literal["active"] | None = None,
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,

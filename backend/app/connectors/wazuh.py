@@ -4,7 +4,11 @@ from typing import Any
 
 import httpx
 
-from app.connectors.base import BaseConnector, PermanentConnectorError
+from app.connectors.base import (
+    BaseConnector,
+    PermanentConnectorError,
+    is_placeholder_or_empty,
+)
 from app.models.enums import SourceTool
 
 
@@ -12,9 +16,25 @@ class WazuhConnector(BaseConnector):
     """Connector for Wazuh Indexer alert queries (/wazuh-alerts-*/_search)."""
 
     source_tool = SourceTool.WAZUH
+    supports_state_reconciliation: bool = False
 
     def _get_base_url(self) -> str:
         return (self._settings.wazuh_indexer_url or "").strip()
+
+    def is_configured(self) -> bool:
+        """Return True when Wazuh Indexer URL and credentials are configured (or mock mode)."""
+        if self._settings.ingestion_mock_mode:
+            return True
+        if is_placeholder_or_empty(self._get_base_url()):
+            return False
+        if is_placeholder_or_empty(self._settings.wazuh_indexer_user):
+            return False
+        password = (
+            self._settings.wazuh_indexer_password.get_secret_value()
+            if self._settings.wazuh_indexer_password is not None
+            else None
+        )
+        return not is_placeholder_or_empty(password)
 
     async def _fetch_remote_items(self) -> list[dict[str, Any]]:
         username = (self._settings.wazuh_indexer_user or "").strip()

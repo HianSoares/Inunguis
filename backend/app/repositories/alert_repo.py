@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -26,11 +27,19 @@ from app.models import (
 from app.schemas.ocsf import IngestionResult, NormalizedAlertInput
 
 _BOOTSTRAP_ANALYST_USERNAME = "soc.bootstrap"
+_SYSTEM_RECONCILER_USERNAME = "inunguis.reconciler"
+
+ACTIVE_ALERT_STATUSES: tuple[str, ...] = (
+    AlertStatus.OPEN.value,
+    AlertStatus.IN_PROGRESS.value,
+    AlertStatus.REOPENED.value,
+)
 
 
 def _escape_like(value: str) -> str:
     """Escape SQL LIKE wildcard characters so user input is treated literally."""
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
 
 TIER_SCORES: dict[str, int] = {
     CriticalityTier.TIER_0.value: 25,
@@ -150,7 +159,7 @@ class AlertRepository:
         queue_type: QueueType | None = None,
         severity: AlertSeverity | None = None,
         source_tool: SourceTool | None = None,
-        status: AlertStatus | None = None,
+        status: AlertStatus | Literal["active"] | None = None,
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,
@@ -163,7 +172,9 @@ class AlertRepository:
             conditions.append(Alert.severity == severity.value)
         if source_tool is not None:
             conditions.append(Alert.source_tool == source_tool.value)
-        if status is not None:
+        if status == "active":
+            conditions.append(Alert.status.in_(ACTIVE_ALERT_STATUSES))
+        elif isinstance(status, AlertStatus):
             conditions.append(Alert.status == status.value)
         if search is not None and search.strip():
             escaped = _escape_like(search.strip())
@@ -188,6 +199,14 @@ class AlertRepository:
         )
         items = list((await self._session.scalars(items_stmt)).all())
         return items, total
+
+    async def list_active_alerts_for_source(self, source_tool: SourceTool) -> list[Alert]:
+        """Return all open, in_progress, or reopened alerts belonging to a source tool."""
+        stmt = select(Alert).where(
+            Alert.source_tool == source_tool.value,
+            Alert.status.in_(ACTIVE_ALERT_STATUSES),
+        )
+        return list((await self._session.scalars(stmt)).all())
 
     async def get_by_id(self, alert_id: uuid.UUID) -> Alert | None:
         """Fetch an alert ORM row by primary key UUID."""
@@ -222,7 +241,7 @@ class AlertRepository:
         return result.scalar_one_or_none()
 
     async def get_or_create_bootstrap_analyst(self) -> User:
-        """Resolve or idempotently create the bootstrap SOC analyst used before T-23 auth."""
+        """Resolve or idempotently create the bootstrap SOC analyst."""
         stmt = (
             pg_insert(User)
             .values(
@@ -239,6 +258,27 @@ class AlertRepository:
         await self._session.execute(stmt)
         result = await self._session.execute(
             select(User).where(User.username == _BOOTSTRAP_ANALYST_USERNAME)
+        )
+        return result.scalar_one()
+
+    async def get_or_create_system_reconciler(self) -> User:
+        """Resolve or idempotently create the system user for remote reconciliation closures."""
+        stmt = (
+            pg_insert(User)
+            .values(
+                username=_SYSTEM_RECONCILER_USERNAME,
+                email="inunguis.reconciler@inunguis.local",
+                display_name="Inunguis Auto-Reconciler",
+                role=UserRole.ADMIN.value,
+                auth_provider=AuthProvider.OIDC.value,
+                external_subject="inunguis-system-reconciler",
+                is_active=True,
+            )
+            .on_conflict_do_nothing(index_elements=["username"])
+        )
+        await self._session.execute(stmt)
+        result = await self._session.execute(
+            select(User).where(User.username == _SYSTEM_RECONCILER_USERNAME)
         )
         return result.scalar_one()
 

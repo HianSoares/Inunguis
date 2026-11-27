@@ -23,10 +23,11 @@ export class ApiClientError extends Error {
 
 export interface IngestionSyncSourceSummary {
   source_tool: SourceTool;
-  status: "ok" | "error";
+  status: "ok" | "error" | "skipped";
   fetched: number;
   created: number;
   deduplicated: number;
+  auto_closed: number;
   error_detail: string | null;
 }
 
@@ -34,9 +35,11 @@ export interface IngestionSyncResponse {
   mode: "sync" | "async";
   mock_mode: boolean;
   task_id: string | null;
+  skipped_due_to_lock: boolean;
   total_fetched: number;
   total_created: number;
   total_deduplicated: number;
+  total_auto_closed: number;
   sources: IngestionSyncSourceSummary[];
 }
 
@@ -77,14 +80,18 @@ function isSourceSyncSummary(value: unknown): value is IngestionSyncSourceSummar
     value.source_tool === "qradar" ||
     value.source_tool === "trend_vision_one" ||
     value.source_tool === "wazuh";
-  const validStatus = value.status === "ok" || value.status === "error";
+  const validStatus =
+    value.status === "ok" || value.status === "error" || value.status === "skipped";
   return (
     validTool &&
     validStatus &&
     typeof value.fetched === "number" &&
     typeof value.created === "number" &&
     typeof value.deduplicated === "number" &&
-    (value.error_detail === null || value.error_detail === undefined || typeof value.error_detail === "string")
+    (value.auto_closed === undefined || typeof value.auto_closed === "number") &&
+    (value.error_detail === null ||
+      value.error_detail === undefined ||
+      typeof value.error_detail === "string")
   );
 }
 
@@ -95,10 +102,15 @@ function isIngestionSyncResponse(value: unknown): value is IngestionSyncResponse
   return (
     (value.mode === "sync" || value.mode === "async") &&
     typeof value.mock_mode === "boolean" &&
-    (value.task_id === null || value.task_id === undefined || typeof value.task_id === "string") &&
+    (value.task_id === null ||
+      value.task_id === undefined ||
+      typeof value.task_id === "string") &&
+    (value.skipped_due_to_lock === undefined ||
+      typeof value.skipped_due_to_lock === "boolean") &&
     typeof value.total_fetched === "number" &&
     typeof value.total_created === "number" &&
     typeof value.total_deduplicated === "number" &&
+    (value.total_auto_closed === undefined || typeof value.total_auto_closed === "number") &&
     Array.isArray(value.sources) &&
     value.sources.every(isSourceSyncSummary)
   );
@@ -252,7 +264,15 @@ export async function triggerIngestionSync(
       );
     }
 
-    return rawJson;
+    return {
+      ...rawJson,
+      skipped_due_to_lock: rawJson.skipped_due_to_lock ?? false,
+      total_auto_closed: rawJson.total_auto_closed ?? 0,
+      sources: rawJson.sources.map((src) => ({
+        ...src,
+        auto_closed: src.auto_closed ?? 0,
+      })),
+    };
   } catch (err: unknown) {
     if (err instanceof ApiClientError) {
       throw err;

@@ -6,6 +6,8 @@ export type QueueType = "triage" | "expected_baseline";
 
 export type AlertStatus = "open" | "in_progress" | "closed" | "reopened";
 
+export type AlertStatusFilter = AlertStatus | "active";
+
 export type EntityType =
   | "ip"
   | "hostname"
@@ -111,7 +113,7 @@ export interface AlertListQuery {
   queue_type?: QueueType;
   severity?: AlertSeverity;
   source_tool?: SourceTool;
-  status?: AlertStatus;
+  status?: AlertStatusFilter;
   search?: string;
   limit?: number;
   offset?: number;
