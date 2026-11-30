@@ -9,6 +9,7 @@ import {
   History,
   LayoutList,
   RotateCcw,
+  ShieldCheck,
   UserCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -26,6 +27,7 @@ import {
   SpikeBadge,
   TtlRemainingBadge,
 } from "@/components/alerts/AlertBadges";
+import { AlertEnrichmentPanel } from "@/components/alerts/AlertEnrichmentPanel";
 import { CloseAlertModal } from "@/components/alerts/CloseAlertModal";
 import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
 import { JsonViewer } from "@/components/ui/JsonViewer";
@@ -39,7 +41,7 @@ import {
 import { ApiClientError, fetchReadinessStatus } from "@/lib/api-client";
 import type { AlertDetail, TriageClassification } from "@/types/alerts";
 
-type DrawerTab = "overview" | "entities" | "memory" | "payload" | "timeline";
+type DrawerTab = "overview" | "entities" | "intel" | "memory" | "payload" | "timeline";
 
 type DrawerState =
   | { kind: "idle" }
@@ -260,22 +262,23 @@ export function AlertInspectionDrawer({
     icon: typeof LayoutList;
     count?: number;
   }> = [
-    { id: "overview", label: "Overview", icon: LayoutList },
-    {
-      id: "entities",
-      label: "Entities",
-      icon: Cpu,
-      count: alert ? alert.entities.length : undefined,
-    },
-    { id: "memory", label: "SOC Memory", icon: BrainCircuit },
-    { id: "payload", label: "Payload JSON", icon: Code2 },
-    {
-      id: "timeline",
-      label: "Timeline / Actions",
-      icon: History,
-      count: alert ? alert.triage_history.length : undefined,
-    },
-  ];
+      { id: "overview", label: "Overview", icon: LayoutList },
+      {
+        id: "entities",
+        label: "Entities",
+        icon: Cpu,
+        count: alert ? alert.entities.length : undefined,
+      },
+      { id: "intel", label: "Intel & Contexto", icon: ShieldCheck },
+      { id: "memory", label: "Casos Similares", icon: BrainCircuit },
+      { id: "payload", label: "Payload JSON", icon: Code2 },
+      {
+        id: "timeline",
+        label: "Timeline / Actions",
+        icon: History,
+        count: alert ? alert.triage_history.length : undefined,
+      },
+    ];
 
   return (
     <>
@@ -357,13 +360,12 @@ export function AlertInspectionDrawer({
             {feedback && (
               <div
                 role="status"
-                className={`rounded border px-3 py-2 text-xs font-medium ${
-                  feedback.kind === "success"
+                className={`rounded border px-3 py-2 text-xs font-medium ${feedback.kind === "success"
                     ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
                     : feedback.kind === "warning"
                       ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
                       : "border-red-500/25 bg-red-500/10 text-red-300"
-                }`}
+                  }`}
               >
                 {feedback.text}
               </div>
@@ -378,11 +380,10 @@ export function AlertInspectionDrawer({
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition ${
-                      isSelected
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition ${isSelected
                         ? "border border-emerald-500/30 bg-[#1A1E26] text-zinc-100"
                         : "border border-transparent text-zinc-400 hover:bg-[#1A1E26]/60 hover:text-zinc-200"
-                    }`}
+                      }`}
                   >
                     <Icon
                       className={`h-3.5 w-3.5 ${isSelected ? "text-emerald-400" : "text-zinc-500"}`}
@@ -424,7 +425,7 @@ export function AlertInspectionDrawer({
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 divide-x divide-white/[0.08] overflow-hidden rounded-md border border-white/[0.08] bg-[#09090B] sm:grid-cols-4">
+                <div className="grid grid-cols-2 divide-x divide-white/[0.08] overflow-hidden rounded-md border border-white/[0.08] bg-[#09090B] sm:grid-cols-5">
                   <div className="p-3">
                     <p className="text-[10px] uppercase tracking-wider text-zinc-500">
                       Severidade Base
@@ -447,6 +448,14 @@ export function AlertInspectionDrawer({
                     </p>
                     <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
                       +{alert.correlation_bonus_score}
+                    </p>
+                  </div>
+                  <div className="p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Intel / AD
+                    </p>
+                    <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-amber-300">
+                      +{(alert.enrichment_bonus_score ?? 0)}
                     </p>
                   </div>
                   <div className="p-3">
@@ -578,6 +587,16 @@ export function AlertInspectionDrawer({
                   </table>
                 )}
               </div>
+            )}
+
+            {activeTab === "intel" && (
+              <AlertEnrichmentPanel
+                alert={alert}
+                onEnriched={(updated) => {
+                  setState({ kind: "ready", alert: updated });
+                  onAlertUpdated?.(updated);
+                }}
+              />
             )}
 
             {activeTab === "memory" && (

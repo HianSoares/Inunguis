@@ -74,6 +74,7 @@ class IngestionService:
             settings=settings,
             redis_client=redis_client,
         )
+        self._redis_client = redis_client
 
     async def _reconcile_missing_alerts(
         self,
@@ -228,6 +229,26 @@ class IngestionService:
                                 alert_id
                             )
                             corr_result = await self._correlation_service.correlate_alert(alert_id)
+                            if not self._settings.ingestion_mock_mode and (
+                                self._settings.threat_intel_enabled
+                                or self._settings.ad_enrichment_enabled
+                            ):
+                                from app.services.enrichment_service import (
+                                    AlertEnrichmentService,
+                                )
+
+                                try:
+                                    await AlertEnrichmentService(
+                                        self._session,
+                                        self._settings,
+                                        redis_client=self._redis_client,
+                                    ).enrich_alert(alert_id, commit=False)
+                                except Exception as exc:
+                                    logger.warning(
+                                        "ingestion_auto_enrichment_failed",
+                                        alert_id=str(alert_id),
+                                        error_type=type(exc).__name__,
+                                    )
                             created_events.append((alert_id, corr_result))
                         created += 1
                     else:

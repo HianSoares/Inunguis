@@ -85,6 +85,8 @@ class AlertDetailResponse(AlertSummaryResponse):
     asset_criticality_score: int
     correlation_bonus_score: int
     historical_factor_score: int
+    enrichment_bonus_score: int = 0
+    enrichment_context: dict[str, object] = Field(default_factory=dict)
     normalized_ocsf: dict[str, object]
     raw_payload: dict[str, object]
     entities: list[AlertEntitySummary] = Field(default_factory=list)
@@ -180,8 +182,19 @@ class TriageResponse(BaseModel):
     writeback_result: WritebackResultResponse | None = None
 
 
+class AlertEnrichmentResponse(BaseModel):
+    """Response payload returned after running TI/AD enrichment on an alert."""
+
+    alert: AlertDetailResponse
+    risk_score_before: int
+    risk_score_after: int
+    enrichment_bonus_score: int
+    threat_intel_enabled: bool
+    ad_enrichment_enabled: bool
+
+
 class SimilarAlertItem(BaseModel):
-    """Historical triaged alert returned by the Layer 2 SOC memory endpoint."""
+    """Historical triaged alert returned by the Layer 2 SOC memory / pgvector endpoint."""
 
     alert_id: uuid.UUID
     external_alert_id: str
@@ -197,6 +210,13 @@ class SimilarAlertItem(BaseModel):
     analyst_display_name: str | None = None
     triaged_at: datetime
     event_timestamp: datetime
+    id: uuid.UUID | None = None
+    external_id: str | None = None
+    resolution: TriageClassification | None = None
+    closing_note: str | None = None
+    closed_by: str | None = None
+    closed_at: datetime | None = None
+    match_type: Literal["vector", "heuristic"] = "vector"
 
 
 class SimilarAlertsResponse(BaseModel):
@@ -204,6 +224,7 @@ class SimilarAlertsResponse(BaseModel):
 
     alert_id: uuid.UUID
     model_name: str
+    match_type: Literal["vector", "heuristic", "none"] = "vector"
     items: list[SimilarAlertItem] = Field(default_factory=list)
     total: int
     layer2_soft_reduction_eligible: bool

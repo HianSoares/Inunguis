@@ -2,6 +2,7 @@ import { ApiClientError, resolveApiBaseUrl } from "@/lib/api-client";
 import { getBearerAuthHeader } from "@/lib/auth-session";
 import type {
   AlertDetail,
+  AlertEnrichmentResponse,
   AlertEntitySummary,
   AlertListQuery,
   AlertListResponse,
@@ -166,12 +167,31 @@ export function isAlertDetail(value: unknown): value is AlertDetail {
     typeof value.asset_criticality_score === "number" &&
     typeof value.correlation_bonus_score === "number" &&
     typeof value.historical_factor_score === "number" &&
+    (value.enrichment_bonus_score === undefined ||
+      typeof value.enrichment_bonus_score === "number") &&
+    (value.enrichment_context === undefined || isRecord(value.enrichment_context)) &&
     isRecord(value.normalized_ocsf) &&
     isRecord(value.raw_payload) &&
     Array.isArray(value.entities) &&
     value.entities.every(isAlertEntitySummary) &&
     Array.isArray(value.triage_history) &&
     value.triage_history.every(isTriageHistoryItem)
+  );
+}
+
+export function isAlertEnrichmentResponse(
+  value: unknown,
+): value is AlertEnrichmentResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    isAlertDetail(value.alert) &&
+    typeof value.risk_score_before === "number" &&
+    typeof value.risk_score_after === "number" &&
+    typeof value.enrichment_bonus_score === "number" &&
+    typeof value.threat_intel_enabled === "boolean" &&
+    typeof value.ad_enrichment_enabled === "boolean"
   );
 }
 
@@ -517,5 +537,19 @@ export async function fetchSimilarAlerts(
     signal,
     validator: isSimilarAlertsResponse,
     endpointLabel: basePath,
+  });
+}
+
+export async function enrichAlertIocs(
+  alertId: string,
+  signal?: AbortSignal,
+): Promise<AlertEnrichmentResponse> {
+  const encodedId = encodeURIComponent(alertId);
+  const path = `/api/v1/alerts/${encodedId}/enrich`;
+  return requestJson<AlertEnrichmentResponse>(path, {
+    method: "POST",
+    signal,
+    validator: isAlertEnrichmentResponse,
+    endpointLabel: path,
   });
 }

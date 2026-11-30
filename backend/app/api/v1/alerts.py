@@ -23,6 +23,7 @@ from app.models.enums import (
 )
 from app.schemas.alert import (
     AlertDetailResponse,
+    AlertEnrichmentResponse,
     AlertListResponse,
     CloseAlertRequest,
     ReopenAlertRequest,
@@ -30,9 +31,10 @@ from app.schemas.alert import (
     TriageRequest,
     TriageResponse,
 )
-from app.services.learning_layer2 import (
-    Layer2AlertNotFoundError,
-    Layer2LearningService,
+from app.services.enrichment_service import AlertEnrichmentService
+from app.services.similarity_service import (
+    SimilarityAlertNotFoundError,
+    SimilarityService,
 )
 from app.services.triage_service import (
     AlertNotFoundError,
@@ -324,10 +326,73 @@ async def reopen_alert(
     )
 
 
+@router.post(
+    "/{alert_id}/enrich",
+    response_model=AlertEnrichmentResponse,
+    summary="Enrich alert IOCs via Threat Intel and AD context (on-demand)",
+)
+async def enrich_alert(
+    alert_id: uuid.UUID,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
+) -> AlertEnrichmentResponse:
+    """Run Threat Intelligence and read-only AD enrichment with Redis caching."""
+    if not db_manager.is_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        )
+
+    source_ip = request.client.host if request.client is not None else None
+    async for session in db_manager.get_session():
+        actor = await resolve_actor_for_session(
+            request,
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
+        enrichment_service = AlertEnrichmentService(
+            session,
+            settings,
+            redis_client=redis_manager.client,
+        )
+        triage_service = TriageService(session, settings=settings)
+        try:
+            outcome = await enrichment_service.enrich_alert(
+                alert_id,
+                actor_id=actor.user_id,
+                source_ip=source_ip,
+                commit=True,
+            )
+            detail = await triage_service.get_alert_detail(alert_id)
+        except AlertNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+
+        return AlertEnrichmentResponse(
+            alert=detail,
+            risk_score_before=outcome.risk_score_before,
+            risk_score_after=outcome.risk_score_after,
+            enrichment_bonus_score=outcome.enrichment_bonus_score,
+            threat_intel_enabled=settings.threat_intel_enabled,
+            ad_enrichment_enabled=settings.ad_enrichment_enabled,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Database session unavailable.",
+    )
+
+
 @router.get(
     "/{alert_id}/similar",
     response_model=SimilarAlertsResponse,
-    summary="List historically triaged similar alerts (Layer 2 SOC Memory)",
+    summary="List historically closed similar alerts (pgvector + heuristic fallback)",
 )
 async def get_similar_alerts(
     alert_id: uuid.UUID,
@@ -338,7 +403,7 @@ async def get_similar_alerts(
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
     min_similarity: Annotated[float, Query(ge=0.0, le=1.0)] = 0.5,
 ) -> SimilarAlertsResponse:
-    """Query Top-K closed alerts by pgvector cosine similarity with justifications."""
+    """Query Top-K closed alerts by pgvector cosine similarity with heuristic fallback."""
     if not db_manager.is_configured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -353,14 +418,18 @@ async def get_similar_alerts(
             redis_client=redis_manager.client,
         )
         enforce_endpoint_rbac(actor, settings, ALL_SOC_ROLES)
-        service = Layer2LearningService(session)
+        service = SimilarityService(
+            session,
+            similarity_threshold=settings.layer2_similarity_threshold,
+            min_similar_cases=settings.layer2_min_similar_cases,
+        )
         try:
             return await service.get_similar_alerts(
                 alert_id,
                 limit=limit,
                 min_similarity=min_similarity,
             )
-        except Layer2AlertNotFoundError as exc:
+        except SimilarityAlertNotFoundError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=str(exc),

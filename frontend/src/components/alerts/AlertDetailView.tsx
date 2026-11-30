@@ -23,6 +23,7 @@ import {
   SpikeBadge,
   TtlRemainingBadge,
 } from "@/components/alerts/AlertBadges";
+import { AlertEnrichmentPanel } from "@/components/alerts/AlertEnrichmentPanel";
 import { CloseAlertModal } from "@/components/alerts/CloseAlertModal";
 import { CollapsibleJsonPanel } from "@/components/alerts/CollapsibleJsonPanel";
 import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
@@ -380,7 +381,7 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
           </dl>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden rounded border border-white/[0.08] bg-[#09090B] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="mt-4 grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden rounded border border-white/[0.08] bg-[#09090B] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
           <div className="px-3.5 py-2.5">
             <p className="text-[10px] uppercase tracking-wider text-zinc-500">
               Severidade Base
@@ -403,6 +404,14 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
             </p>
             <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
               +{alert.correlation_bonus_score}
+            </p>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">
+              Intel / AD
+            </p>
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-amber-300">
+              +{(alert.enrichment_bonus_score ?? 0)}
             </p>
           </div>
           <div className="px-3.5 py-2.5">
@@ -467,6 +476,11 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
           </form>
         </section>
       )}
+
+      <AlertEnrichmentPanel
+        alert={alert}
+        onEnriched={(updated) => setState({ kind: "ready", alert: updated })}
+      />
 
       <SocMemoryPanel alertId={alert.id} refreshKey={memoryRefreshTick} />
 

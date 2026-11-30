@@ -113,16 +113,18 @@ export function SocMemoryPanel({
           <div className="flex flex-wrap items-center gap-2">
             <BrainCircuit className="h-4 w-4 text-emerald-400" strokeWidth={1.75} />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
-              Memória do SOC · Precedentes pgvector
+              Casos Similares · pgvector
             </h3>
             <span className="rounded border border-white/[0.08] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-              HNSW local
+              {state.kind === "ready" && state.data.match_type === "heuristic"
+                ? "Fallback heurístico"
+                : "pgvector HNSW"}
             </span>
           </div>
           <p className="mt-1 text-xs text-zinc-400">
             {contextLabel
               ? `${contextLabel} — histórico encerrado por similaridade semântica.`
-              : "Precedentes encerrados com alta similaridade vetorial para apoio N1/N2."}
+              : "Alertas encerrados mais próximos para referência rápida N1/N2."}
           </p>
         </div>
 
@@ -173,27 +175,47 @@ export function SocMemoryPanel({
       {state.kind === "ready" && state.data.items.length > 0 && (
         <ol className="mt-3 divide-y divide-white/[0.08] overflow-hidden rounded border border-white/[0.08] bg-[#09090B]">
           {state.data.items.map((item) => {
+            const targetId = item.id ?? item.alert_id;
+            const targetExternalId = item.external_id ?? item.external_alert_id;
+            const resolution = item.resolution ?? item.classification;
+            const closingNote = item.closing_note ?? item.justification;
+            const closedAt = item.closed_at ?? item.triaged_at;
             const analystLabel =
-              item.analyst_display_name ?? item.analyst_username ?? "Analista SOC";
+              item.closed_by ??
+              item.analyst_display_name ??
+              item.analyst_username ??
+              "Analista SOC";
             const showUsernameTag =
               item.analyst_display_name !== null &&
               item.analyst_username !== null &&
               item.analyst_display_name !== item.analyst_username;
+            const simPercent = Math.round(Math.min(1, Math.max(0, item.similarity_score)) * 100);
 
             return (
-              <li key={item.alert_id} className="p-3 text-xs transition hover:bg-[#13161C]">
+              <li key={targetId} className="p-3 text-xs transition hover:bg-[#13161C]">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${getSimilarityBadgeClass(item.similarity_score)}`}
+                        className={`inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${getSimilarityBadgeClass(item.similarity_score)}`}
                       >
-                        {formatSimilarityPercent(item.similarity_score)} similar
+                        <span>{formatSimilarityPercent(item.similarity_score)}</span>
+                        <span className="h-1 w-8 overflow-hidden rounded-full bg-white/10">
+                          <span
+                            className="block h-full bg-current"
+                            style={{ width: `${simPercent}%` }}
+                          />
+                        </span>
                       </span>
+                      {item.match_type === "heuristic" && (
+                        <span className="rounded border border-white/[0.08] bg-[#13161C] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                          heurística
+                        </span>
+                      )}
                       <span
-                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${CLASSIFICATION_BADGE_CLASSES[item.classification]}`}
+                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${CLASSIFICATION_BADGE_CLASSES[resolution]}`}
                       >
-                        {CLASSIFICATION_LABELS[item.classification]}
+                        {CLASSIFICATION_LABELS[resolution]}
                       </span>
                       <SourceToolBadge source={item.source_tool} />
                       <SeverityBadge severity={item.severity} />
@@ -201,14 +223,14 @@ export function SocMemoryPanel({
                     </div>
 
                     <Link
-                      href={`/inbox/${encodeURIComponent(item.alert_id)}`}
+                      href={`/inbox/${encodeURIComponent(targetId)}`}
                       className="block truncate text-[13px] font-medium text-zinc-100 hover:text-emerald-400"
                     >
                       {item.title}
                     </Link>
 
                     <p className="font-mono text-[11px] text-zinc-500">
-                      {item.external_alert_id} · {item.category}
+                      {targetExternalId} · {item.category}
                     </p>
                   </div>
 
@@ -222,17 +244,17 @@ export function SocMemoryPanel({
                       )}
                     </p>
                     <p
-                      title={formatTimestampPtBr(item.triaged_at)}
+                      title={formatTimestampPtBr(closedAt)}
                       className="mt-0.5 font-mono tabular-nums"
                     >
-                      {formatRelativeTimePtBr(item.triaged_at)}
+                      {formatRelativeTimePtBr(closedAt)}
                     </p>
                   </div>
                 </div>
 
                 <p className="mt-2 rounded border border-white/[0.06] bg-[#13161C] px-2.5 py-1.5 text-xs text-zinc-300">
-                  <span className="font-medium text-zinc-400">Justificativa: </span>
-                  {item.justification}
+                  <span className="font-medium text-zinc-400">Nota de encerramento: </span>
+                  {closingNote}
                 </p>
               </li>
             );

@@ -95,6 +95,12 @@ class Alert(Base):
         default=0,
         server_default=text("0"),
     )
+    enrichment_bonus_score: Mapped[int] = mapped_column(
+        SmallInteger,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
     risk_score: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     queue_type: Mapped[str] = mapped_column(
         String(32),
@@ -133,6 +139,12 @@ class Alert(Base):
     )
     normalized_ocsf: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    enrichment_context: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     event_timestamp: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

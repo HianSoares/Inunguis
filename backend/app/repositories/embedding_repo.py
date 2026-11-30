@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +33,7 @@ class SimilarAlertMatchRow:
     analyst_display_name: str | None
     triaged_at: datetime
     event_timestamp: datetime
+    closed_at: datetime | None = None
 
 
 class EmbeddingRepository:
@@ -136,6 +137,7 @@ class EmbeddingRepository:
                 User.display_name.label("analyst_display_name"),
                 latest_close.c.triaged_at,
                 Alert.event_timestamp,
+                Alert.closed_at,
             )
             .join(Alert, Alert.id == AlertEmbedding.alert_id)
             .join(latest_close, latest_close.c.alert_id == Alert.id)
@@ -180,6 +182,116 @@ class EmbeddingRepository:
                     ),
                     triaged_at=row.triaged_at,
                     event_timestamp=row.event_timestamp,
+                    closed_at=row.closed_at,
+                )
+            )
+        return results
+
+    async def find_heuristic_similar_closed_alerts(
+        self,
+        *,
+        exclude_alert_id: uuid.UUID,
+        rule_id: str,
+        category: str,
+        source_tool: str,
+        limit: int = 5,
+    ) -> list[SimilarAlertMatchRow]:
+        """Fallback similarity search by rule_id and category among closed alerts."""
+        ranked_closes = (
+            select(
+                TriageHistory.alert_id.label("alert_id"),
+                TriageHistory.analyst_id.label("analyst_id"),
+                TriageHistory.classification.label("classification"),
+                TriageHistory.justification.label("justification"),
+                TriageHistory.created_at.label("triaged_at"),
+                func.row_number()
+                .over(
+                    partition_by=TriageHistory.alert_id,
+                    order_by=TriageHistory.created_at.desc(),
+                )
+                .label("rn"),
+            )
+            .where(
+                TriageHistory.action == TriageAction.CLOSE.value,
+                TriageHistory.classification.is_not(None),
+            )
+            .subquery("ranked_closes_heuristic")
+        )
+        latest_close = (
+            select(
+                ranked_closes.c.alert_id,
+                ranked_closes.c.analyst_id,
+                ranked_closes.c.classification,
+                ranked_closes.c.justification,
+                ranked_closes.c.triaged_at,
+            )
+            .where(ranked_closes.c.rn == 1)
+            .subquery("latest_close_heuristic")
+        )
+
+        heuristic_score = case(
+            (and_(Alert.rule_id == rule_id, Alert.source_tool == source_tool), 0.78),
+            (Alert.rule_id == rule_id, 0.72),
+            (and_(Alert.category == category, Alert.source_tool == source_tool), 0.58),
+            else_=0.45,
+        )
+        stmt = (
+            select(
+                Alert.id,
+                Alert.external_alert_id,
+                Alert.source_tool,
+                Alert.title,
+                Alert.category,
+                Alert.severity,
+                Alert.risk_score,
+                heuristic_score.label("heuristic_score"),
+                latest_close.c.classification,
+                latest_close.c.justification,
+                User.username.label("analyst_username"),
+                User.display_name.label("analyst_display_name"),
+                latest_close.c.triaged_at,
+                Alert.event_timestamp,
+                Alert.closed_at,
+            )
+            .join(latest_close, latest_close.c.alert_id == Alert.id)
+            .outerjoin(User, User.id == latest_close.c.analyst_id)
+            .where(
+                Alert.id != exclude_alert_id,
+                Alert.status == AlertStatus.CLOSED.value,
+                or_(Alert.rule_id == rule_id, Alert.category == category),
+            )
+            .order_by(
+                heuristic_score.desc(),
+                latest_close.c.triaged_at.desc(),
+            )
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        results: list[SimilarAlertMatchRow] = []
+        for row in rows:
+            results.append(
+                SimilarAlertMatchRow(
+                    alert_id=row.id,
+                    external_alert_id=str(row.external_alert_id),
+                    source_tool=str(row.source_tool),
+                    title=str(row.title),
+                    category=str(row.category),
+                    severity=str(row.severity),
+                    risk_score=int(row.risk_score),
+                    similarity_score=round(float(row.heuristic_score), 4),
+                    classification=str(row.classification),
+                    justification=str(row.justification),
+                    analyst_username=(
+                        str(row.analyst_username) if row.analyst_username is not None else None
+                    ),
+                    analyst_display_name=(
+                        str(row.analyst_display_name)
+                        if row.analyst_display_name is not None
+                        else None
+                    ),
+                    triaged_at=row.triaged_at,
+                    event_timestamp=row.event_timestamp,
+                    closed_at=row.closed_at,
                 )
             )
         return results

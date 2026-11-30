@@ -456,6 +456,7 @@ class TriageService:
                 correlation_bonus_score=alert.correlation_bonus_score,
                 historical_factor_score=0,
                 spike_detected=alert.spike_detected,
+                enrichment_bonus_score=int(getattr(alert, "enrichment_bonus_score", 0) or 0),
             )
 
         entry = await self._repo.add_triage_history(
@@ -559,6 +560,8 @@ class TriageService:
             asset_criticality_score=alert.asset_criticality_score,
             correlation_bonus_score=alert.correlation_bonus_score,
             historical_factor_score=alert.historical_factor_score,
+            enrichment_bonus_score=int(getattr(alert, "enrichment_bonus_score", 0) or 0),
+            enrichment_context=dict(getattr(alert, "enrichment_context", None) or {}),
             risk_score=alert.risk_score,
             queue_type=QueueType(alert.queue_type),
             status=AlertStatus(alert.status),

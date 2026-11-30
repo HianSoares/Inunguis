@@ -37,6 +37,7 @@ class RiskScoreInput:
     layer2_benign_match: bool = False
     recurrent_true_positive: bool = False
     spike_detected: bool = False
+    enrichment_bonus_score: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +52,7 @@ class RiskScoreBreakdown:
     priority_band: PriorityBand
     queue_type: QueueType
     spike_override_applied: bool
+    enrichment_bonus_score: int = 0
 
 
 def clamp_score(value: int) -> int:
@@ -124,7 +126,13 @@ class RiskScoreService:
             spike_detected=data.spike_detected,
         )
 
-        raw_score = base_score + asset_score + correlation_bonus - historical_factor
+        raw_score = (
+            base_score
+            + asset_score
+            + correlation_bonus
+            + max(0, data.enrichment_bonus_score)
+            - historical_factor
+        )
         final_score = clamp_score(raw_score)
         spike_override_applied = False
 
@@ -146,6 +154,7 @@ class RiskScoreService:
             priority_band=classify_priority_band(final_score),
             queue_type=queue_type,
             spike_override_applied=spike_override_applied,
+            enrichment_bonus_score=max(0, data.enrichment_bonus_score),
         )
 
     def recalculate_from_components(
@@ -156,6 +165,7 @@ class RiskScoreService:
         correlation_bonus_score: int,
         historical_factor_score: int,
         spike_detected: bool,
+        enrichment_bonus_score: int = 0,
     ) -> int:
         """Recalculate score from stored alert component columns."""
         effective_history = 0 if spike_detected else historical_factor_score
@@ -163,6 +173,7 @@ class RiskScoreService:
             base_severity_score
             + asset_criticality_score
             + correlation_bonus_score
+            + max(0, enrichment_bonus_score)
             - effective_history
         )
         if spike_detected:

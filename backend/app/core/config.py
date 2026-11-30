@@ -75,6 +75,22 @@ class Settings(BaseSettings):
     telegram_chat_id: str | None = None
     inunguis_public_url: str = "http://localhost:3000"
 
+    threat_intel_enabled: bool = False
+    threat_intel_cache_ttl_seconds: int = 86400
+    threat_intel_timeout_seconds: int = 5
+    abuseipdb_api_key: SecretStr | None = None
+    virustotal_api_key: SecretStr | None = None
+    greynoise_api_key: SecretStr | None = None
+
+    ad_enrichment_enabled: bool = False
+    ad_ldap_url: str = ""
+    ad_bind_dn: str = ""
+    ad_bind_password: SecretStr | None = None
+    ad_base_dn: str = ""
+    ad_privileged_groups: str = "Domain Admins,Enterprise Admins,Administrators,Schema Admins"
+    ad_cache_ttl_seconds: int = 3600
+    ad_tls_verify: bool = True
+
     qradar_base_url: str | None = None
     trend_v1_base_url: str | None = None
     wazuh_indexer_url: str | None = None
@@ -126,6 +142,15 @@ class Settings(BaseSettings):
             ):
                 resolved[key.strip().lower()] = value
         return resolved
+
+    @property
+    def ad_privileged_groups_set(self) -> frozenset[str]:
+        """Return normalized lowercase names of privileged Active Directory groups."""
+        return frozenset(
+            item.strip().lower()
+            for item in self.ad_privileged_groups.split(",")
+            if item.strip()
+        )
 
 
 @lru_cache
