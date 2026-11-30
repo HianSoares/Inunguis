@@ -170,13 +170,11 @@ def _map_wazuh_severity(raw_level: Any) -> AlertSeverity:
     level = int(raw_level) if isinstance(raw_level, (int, float)) else 5
     if level >= 12:
         return AlertSeverity.CRITICAL
-    if level >= 8:
+    if level >= 10:
         return AlertSeverity.HIGH
-    if level >= 5:
+    if level >= 7:
         return AlertSeverity.MEDIUM
-    if level >= 3:
-        return AlertSeverity.LOW
-    return AlertSeverity.INFO
+    return AlertSeverity.LOW
 
 
 def _map_trend_severity(raw_severity: Any) -> AlertSeverity:
@@ -376,21 +374,41 @@ class AlertNormalizer:
         event_ts = _parse_timestamp(raw.get("timestamp"))
 
         process_name = _clean_text(data.get("process_name") or data.get("image")) or None
+        win_data = _as_mapping(data.get("win"))
+        win_eventdata = _as_mapping(win_data.get("eventdata"))
+        actor_user = (
+            data.get("dstuser")
+            or data.get("srcuser")
+            or win_eventdata.get("targetUserName")
+            or win_eventdata.get("subjectUserName")
+        )
         candidates: list[NormalizedEntity | None] = [
             build_entity(EntityType.HOSTNAME, agent.get("name"), "target_host"),
             build_entity(EntityType.IP, agent.get("ip"), "destination"),
             build_entity(EntityType.IP, data.get("srcip"), "source"),
             build_entity(EntityType.IP, data.get("dstip"), "destination"),
-            build_entity(EntityType.USER, data.get("dstuser") or data.get("srcuser"), "actor_user"),
+            build_entity(EntityType.USER, actor_user, "actor_user"),
             build_entity(EntityType.HASH_SHA256, syscheck.get("sha256_after"), "file_hash"),
             build_entity(EntityType.HASH_MD5, syscheck.get("md5_after"), "file_hash"),
             build_entity(EntityType.PROCESS, process_name, "observed"),
         ]
 
         raw_tactics = mitre.get("tactic")
-        tactics = [str(t) for t in raw_tactics] if isinstance(raw_tactics, list) else []
+        tactics = (
+            [str(t) for t in raw_tactics]
+            if isinstance(raw_tactics, list)
+            else ([str(raw_tactics)] if isinstance(raw_tactics, str) and raw_tactics else [])
+        )
         raw_techniques = mitre.get("id")
-        techniques = [str(t) for t in raw_techniques] if isinstance(raw_techniques, list) else []
+        techniques = (
+            [str(t) for t in raw_techniques]
+            if isinstance(raw_techniques, list)
+            else (
+                [str(raw_techniques)]
+                if isinstance(raw_techniques, str) and raw_techniques
+                else []
+            )
+        )
 
         return self._finalize(
             source_tool=SourceTool.WAZUH,

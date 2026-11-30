@@ -42,9 +42,17 @@ class Settings(BaseSettings):
     ldap_bind_dn: str | None = None
     ldap_bind_password: SecretStr | None = None
 
+    oidc_enabled: bool = False
     oidc_issuer_url: str | None = None
-    oidc_client_id: str | None = None
+    oidc_client_id: str | None = "inunguis-soar"
     oidc_client_secret: SecretStr | None = None
+    oidc_redirect_uri: str = "http://localhost:3000/login"
+    oidc_role_claim: str = "realm_access.roles"
+    oidc_role_map_json: str = (
+        '{"inunguis-admin":"admin","inunguis-n2":"soc_analyst_n2",'
+        '"inunguis-n1":"soc_analyst_n1","inunguis-eng":"detection_engineer"}'
+    )
+    oidc_jwks_cache_ttl_seconds: int = 3600
 
     ingestion_mock_mode: bool = True
     ingestion_manual_sync_enabled: bool = True
@@ -103,6 +111,8 @@ class Settings(BaseSettings):
     trend_v1_base_url: str | None = None
     wazuh_indexer_url: str | None = None
     wazuh_indexer_user: str | None = None
+    wazuh_min_rule_level: int = 7
+    wazuh_lookback_hours: int = 24
 
     database_url: SecretStr | None = None
     redis_url: SecretStr | None = None
@@ -159,6 +169,24 @@ class Settings(BaseSettings):
             for item in self.ad_privileged_groups.split(",")
             if item.strip()
         )
+
+    @property
+    def oidc_role_map(self) -> dict[str, str]:
+        """Parse JSON mapping from external OIDC group/role names to Inunguis RBAC roles."""
+        raw = self.oidc_role_map_json.strip()
+        if not raw:
+            return {}
+        try:
+            parsed: object = json.loads(raw)
+        except ValueError:
+            return {}
+        if not isinstance(parsed, dict):
+            return {}
+        return {
+            str(k).strip().lower(): str(v).strip()
+            for k, v in parsed.items()
+            if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+        }
 
 
 @lru_cache

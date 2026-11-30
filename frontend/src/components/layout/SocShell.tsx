@@ -2,6 +2,7 @@ import {
   Activity,
   BarChart3,
   BookOpenCheck,
+  Gauge,
   Inbox,
   Layers,
   ShieldCheck,
@@ -22,6 +23,7 @@ type ActivePath =
   | "/incidents"
   | "/rules"
   | "/playbooks"
+  | "/metrics"
   | "/reports/tuning";
 
 interface NavItem {
@@ -53,6 +55,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
   {
     groupLabel: "Intelligence",
     items: [
+      { label: "Métricas SOC", href: "/metrics", icon: Gauge, sectionLabel: "Metrics" },
       { label: "Regras Aprendidas", href: "/rules", icon: BookOpenCheck, sectionLabel: "Rules" },
       { label: "Playbooks SOAR", href: "/playbooks", icon: Workflow, sectionLabel: "Playbooks" },
       {

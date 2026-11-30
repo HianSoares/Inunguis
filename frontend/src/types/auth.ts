@@ -35,3 +35,16 @@ export interface LoginPayload {
   password?: string;
   id_token?: string;
 }
+
+export interface OidcConfigResponse {
+  enabled: boolean;
+  authorize_url: string | null;
+  client_id: string | null;
+  redirect_uri: string | null;
+}
+
+export interface OidcCallbackPayload {
+  code: string;
+  code_verifier: string;
+  redirect_uri?: string;
+}

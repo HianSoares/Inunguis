@@ -54,3 +54,20 @@ class LogoutResponse(BaseModel):
 
     revoked: bool
     message: str
+
+
+class OidcConfigResponse(BaseModel):
+    """Public OIDC discovery configuration exposed safely to login UI (no secrets)."""
+
+    enabled: bool
+    authorize_url: str | None = None
+    client_id: str | None = None
+    redirect_uri: str | None = None
+
+
+class OidcCallbackRequest(BaseModel):
+    """Authorization Code + PKCE callback payload exchanged with the OIDC token endpoint."""
+
+    code: str = Field(min_length=4, max_length=2048)
+    code_verifier: str = Field(min_length=16, max_length=256)
+    redirect_uri: str | None = Field(default=None, min_length=8, max_length=1024)

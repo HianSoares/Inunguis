@@ -11,6 +11,7 @@ from app.api.v1.entities import router as entities_router
 from app.api.v1.incidents import router as incidents_router
 from app.api.v1.ingestion import router as ingestion_router
 from app.api.v1.learned_rules import router as learned_rules_router
+from app.api.v1.metrics import router as metrics_router
 from app.api.v1.notifications import router as notifications_router
 from app.api.v1.playbooks import router as playbooks_router
 from app.api.v1.reports import router as reports_router
@@ -25,6 +26,7 @@ api_v1_router.include_router(incidents_router)
 api_v1_router.include_router(ingestion_router)
 api_v1_router.include_router(entities_router)
 api_v1_router.include_router(learned_rules_router)
+api_v1_router.include_router(metrics_router)
 api_v1_router.include_router(notifications_router)
 api_v1_router.include_router(playbooks_router)
 api_v1_router.include_router(reports_router)

@@ -6,6 +6,8 @@ import type {
   AuthTokenResponse,
   AuthUserProfile,
   LoginPayload,
+  OidcCallbackPayload,
+  OidcConfigResponse,
   UserRole,
 } from "@/types/auth";
 
@@ -138,6 +140,49 @@ export async function fetchCurrentUser(): Promise<AuthUserProfile> {
     validator: isAuthUserProfile,
     endpointLabel: "/api/v1/auth/me",
   });
+}
+
+export function isOidcConfigResponse(value: unknown): value is OidcConfigResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.enabled === "boolean" &&
+    (value.authorize_url === null ||
+      value.authorize_url === undefined ||
+      typeof value.authorize_url === "string") &&
+    (value.client_id === null ||
+      value.client_id === undefined ||
+      typeof value.client_id === "string") &&
+    (value.redirect_uri === null ||
+      value.redirect_uri === undefined ||
+      typeof value.redirect_uri === "string")
+  );
+}
+
+export async function fetchOidcConfig(): Promise<OidcConfigResponse> {
+  return requestAuthJson<OidcConfigResponse>("/api/v1/auth/oidc/config", {
+    method: "GET",
+    validator: isOidcConfigResponse,
+    endpointLabel: "/api/v1/auth/oidc/config",
+  });
+}
+
+export async function completeOidcCallback(
+  payload: OidcCallbackPayload,
+): Promise<AuthTokenResponse> {
+  const result = await requestAuthJson<AuthTokenResponse>("/api/v1/auth/oidc/callback", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    validator: isAuthTokenResponse,
+    endpointLabel: "/api/v1/auth/oidc/callback",
+  });
+  saveAuthSession({
+    accessToken: result.access_token,
+    refreshToken: result.refresh_token,
+    user: result.user,
+  });
+  return result;
 }
 
 export async function logoutUser(refreshToken?: string): Promise<void> {
