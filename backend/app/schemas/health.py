@@ -28,7 +28,7 @@ class DependencyStatus(BaseModel):
 
 
 class ReadinessResponse(BaseModel):
-    """Readiness response schema for GET /health/ready."""
+    """Readiness response schema for GET /health/ready and /api/v1/health/ready."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -38,3 +38,5 @@ class ReadinessResponse(BaseModel):
     environment: str
     timestamp: datetime
     dependencies: DependencyStatus
+    writeback_enabled: bool = False
+    notifications_enabled: bool = False

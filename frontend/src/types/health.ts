@@ -12,6 +12,8 @@ export interface ReadinessResponse {
   environment: string;
   timestamp: string;
   dependencies: DependencyStatus;
+  writeback_enabled?: boolean;
+  notifications_enabled?: boolean;
 }
 
 export interface ReadinessResult {

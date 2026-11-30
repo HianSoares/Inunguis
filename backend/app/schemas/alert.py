@@ -1,7 +1,8 @@
-"""Pydantic v2 contracts for prioritized alerts inbox, details, and triage workflow."""
+"""Pydantic v2 contracts for prioritized alerts inbox, details, triage, and write-back."""
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -106,6 +107,7 @@ class TriageRequest(BaseModel):
     classification: TriageClassification | None = None
     justification: str
     analyst_id: uuid.UUID | None = None
+    sync_to_source: bool = False
 
     @field_validator("justification")
     @classmethod
@@ -124,6 +126,24 @@ class TriageRequest(BaseModel):
         return self
 
 
+class CloseAlertRequest(BaseModel):
+    """Validated payload for dedicated POST /alerts/{id}/close endpoint."""
+
+    classification: TriageClassification
+    justification: str
+    analyst_id: uuid.UUID | None = None
+    sync_to_source: bool = False
+
+    @field_validator("justification")
+    @classmethod
+    def validate_justification(cls, value: str) -> str:
+        """Strip whitespace and enforce minimum meaningful justification length."""
+        stripped = value.strip()
+        if len(stripped) < 15:
+            raise ValueError("justification must have at least 15 non-whitespace characters")
+        return stripped
+
+
 class ReopenAlertRequest(BaseModel):
     """Validated payload for immediate alert reopening from expected_baseline or closed."""
 
@@ -140,11 +160,24 @@ class ReopenAlertRequest(BaseModel):
         return stripped
 
 
+class WritebackResultResponse(BaseModel):
+    """Remote source closure result returned without compromising local triage."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: Literal["success", "failed", "skipped"]
+    source_tool: SourceTool
+    external_alert_id: str
+    http_status: int | None = None
+    detail: str = ""
+
+
 class TriageResponse(BaseModel):
     """Updated alert state alongside the persisted triage history entry."""
 
     alert: AlertDetailResponse
     triage_entry: TriageHistoryItem
+    writeback_result: WritebackResultResponse | None = None
 
 
 class SimilarAlertItem(BaseModel):

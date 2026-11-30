@@ -1,12 +1,13 @@
-"""Base connector with anti-SSRF validation, timeouts, exponential retry, and circuit breaker."""
+"""Base connector with anti-SSRF validation, timeouts, exponential retry, CB, and write-back."""
 
 import ipaddress
 import json
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -49,8 +50,23 @@ def is_placeholder_or_empty(value: str | None) -> bool:
     return ".corp.example" in cleaned.lower()
 
 
+@dataclass(frozen=True, slots=True)
+class WritebackResult:
+    """Outcome of a best-effort remote alert/offense close operation."""
+
+    status: Literal["success", "failed", "skipped"]
+    source_tool: SourceTool
+    external_alert_id: str
+    http_status: int | None = None
+    detail: str = ""
+
+
 class ConnectorError(Exception):
     """Base exception for SIEM/EDR/XDR connector errors."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class SSRFValidationError(ConnectorError):
@@ -163,6 +179,7 @@ class BaseConnector(ABC):
 
     source_tool: SourceTool
     supports_state_reconciliation: bool = False
+    supports_writeback: bool = False
 
     def __init__(
         self,
@@ -193,6 +210,23 @@ class BaseConnector(ABC):
     async def _fetch_remote_items(self) -> list[dict[str, Any]]:
         """Fetch raw alert/offense records from the upstream REST API."""
 
+    async def close_remote_alert(
+        self,
+        *,
+        external_alert_id: str,
+        resolution: str,
+        reason: str,
+        analyst: str,
+    ) -> WritebackResult:
+        """Close an alert/offense on the upstream tool when supported."""
+        _ = (resolution, reason, analyst)
+        return WritebackResult(
+            status="skipped",
+            source_tool=self.source_tool,
+            external_alert_id=external_alert_id,
+            detail=f"Write-back not supported for {self.source_tool.value}.",
+        )
+
     def _mocks_path(self) -> Path:
         return Path(__file__).resolve().parent / "mocks" / f"{self.source_tool.value}.json"
 
@@ -211,7 +245,7 @@ class BaseConnector(ABC):
             return ca_bundle
         return self._settings.connector_tls_verify
 
-    async def _request_json(
+    async def _request_response(
         self,
         method: str,
         path: str,
@@ -220,13 +254,23 @@ class BaseConnector(ABC):
         params: dict[str, str | int] | None = None,
         json_body: dict[str, Any] | None = None,
         auth: httpx.BasicAuth | None = None,
-    ) -> Any:
-        """Execute an anti-SSRF hardened HTTP request with retries and circuit breaker."""
+        timeout_seconds: float | None = None,
+        retry_attempts: int | None = None,
+    ) -> httpx.Response:
+        """Execute an anti-SSRF hardened HTTP request and return the raw httpx.Response."""
         self._circuit_breaker.before_request()
         base_url = validate_connector_url(self._get_base_url())
         target_url = f"{base_url}/{path.lstrip('/')}"
 
-        timeout = httpx.Timeout(self._settings.connector_http_timeout_seconds)
+        effective_timeout = (
+            timeout_seconds
+            if timeout_seconds is not None
+            else self._settings.connector_http_timeout_seconds
+        )
+        effective_retries = (
+            retry_attempts if retry_attempts is not None else self._retry_attempts
+        )
+        timeout = httpx.Timeout(effective_timeout)
         verify = self._resolve_tls_verify()
 
         client_kwargs: dict[str, Any] = {
@@ -240,7 +284,7 @@ class BaseConnector(ABC):
         try:
             async with httpx.AsyncClient(**client_kwargs) as client:
                 retrying = AsyncRetrying(
-                    stop=stop_after_attempt(self._retry_attempts),
+                    stop=stop_after_attempt(max(1, effective_retries)),
                     wait=wait_exponential(
                         multiplier=self._retry_base_wait,
                         min=0.0 if self._retry_base_wait == 0 else self._retry_base_wait,
@@ -265,6 +309,31 @@ class BaseConnector(ABC):
             raise
 
         self._circuit_breaker.record_success()
+        return response
+
+    async def _request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str] | None = None,
+        params: dict[str, str | int] | None = None,
+        json_body: dict[str, Any] | None = None,
+        auth: httpx.BasicAuth | None = None,
+        timeout_seconds: float | None = None,
+        retry_attempts: int | None = None,
+    ) -> Any:
+        """Execute an anti-SSRF hardened HTTP request and decode its JSON body."""
+        response = await self._request_response(
+            method,
+            path,
+            headers=headers,
+            params=params,
+            json_body=json_body,
+            auth=auth,
+            timeout_seconds=timeout_seconds,
+            retry_attempts=retry_attempts,
+        )
         return response.json()
 
     async def _send_once(
@@ -303,7 +372,8 @@ class BaseConnector(ABC):
 
         if 300 <= response.status_code < 400:
             raise PermanentConnectorError(
-                f"Redirect blocked for {self.source_tool.value} (HTTP {response.status_code})."
+                f"Redirect blocked for {self.source_tool.value} (HTTP {response.status_code}).",
+                status_code=response.status_code,
             )
         if response.status_code in _TRANSIENT_STATUS_CODES:
             logger.warning(
@@ -312,11 +382,14 @@ class BaseConnector(ABC):
                 status_code=response.status_code,
             )
             raise TransientConnectorError(
-                f"Upstream {self.source_tool.value} returned HTTP {response.status_code}."
+                f"Upstream {self.source_tool.value} returned HTTP {response.status_code}.",
+                status_code=response.status_code,
             )
         if response.status_code >= 400:
             raise PermanentConnectorError(
-                f"Upstream {self.source_tool.value} rejected request (HTTP {response.status_code})."
+                f"Upstream {self.source_tool.value} rejected request "
+                f"(HTTP {response.status_code}).",
+                status_code=response.status_code,
             )
         return response
 

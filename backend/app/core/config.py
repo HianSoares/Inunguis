@@ -1,5 +1,6 @@
 """Typed application settings loaded from environment variables."""
 
+import json
 from functools import lru_cache
 from typing import Literal
 
@@ -8,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Centralized configuration for HUB SOAR backend."""
+    """Centralized configuration for Inunguis SOAR backend."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -61,6 +62,19 @@ class Settings(BaseSettings):
     connector_tls_verify: bool = True
     custom_ca_bundle_path: str | None = None
 
+    writeback_enabled: bool = False
+    qradar_default_closing_reason_id: int = 1
+    qradar_closing_reason_map_json: str = "{}"
+    writeback_timeout_seconds: int = 10
+
+    notifications_enabled: bool = False
+    notifications_min_severity: Literal["critical", "high"] = "critical"
+    notifications_on_cross_tool_incident: bool = True
+    teams_webhook_url: SecretStr | None = None
+    telegram_bot_token: SecretStr | None = None
+    telegram_chat_id: str | None = None
+    inunguis_public_url: str = "http://localhost:3000"
+
     qradar_base_url: str | None = None
     trend_v1_base_url: str | None = None
     wazuh_indexer_url: str | None = None
@@ -89,6 +103,29 @@ class Settings(BaseSettings):
     def effective_require_jwt(self) -> bool:
         """Require Bearer JWT strictly in production or when explicitly enabled."""
         return self.auth_require_jwt or self.app_env == "production"
+
+    @property
+    def qradar_closing_reason_map(self) -> dict[str, int]:
+        """Parse JSON mapping from resolution labels to QRadar closing_reason_id integers."""
+        raw = self.qradar_closing_reason_map_json.strip()
+        if not raw:
+            return {}
+        try:
+            parsed: object = json.loads(raw)
+        except ValueError:
+            return {}
+        if not isinstance(parsed, dict):
+            return {}
+        resolved: dict[str, int] = {}
+        for key, value in parsed.items():
+            if (
+                isinstance(key, str)
+                and isinstance(value, int)
+                and not isinstance(value, bool)
+                and value > 0
+            ):
+                resolved[key.strip().lower()] = value
+        return resolved
 
 
 @lru_cache

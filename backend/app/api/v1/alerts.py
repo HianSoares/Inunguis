@@ -14,10 +14,17 @@ from app.core.rbac import (
     resolve_actor_for_session,
 )
 from app.core.redis import RedisManager
-from app.models.enums import AlertSeverity, AlertStatus, QueueType, SourceTool
+from app.models.enums import (
+    AlertSeverity,
+    AlertStatus,
+    QueueType,
+    SourceTool,
+    TriageAction,
+)
 from app.schemas.alert import (
     AlertDetailResponse,
     AlertListResponse,
+    CloseAlertRequest,
     ReopenAlertRequest,
     SimilarAlertsResponse,
     TriageRequest,
@@ -204,7 +211,7 @@ async def triage_alert(
             if payload.analyst_id is None and actor.is_jwt_authenticated
             else payload
         )
-        service = TriageService(session)
+        service = TriageService(session, settings=settings)
         try:
             return await service.triage_alert(
                 alert_id,
@@ -225,6 +232,37 @@ async def triage_alert(
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail="Database session unavailable.",
+    )
+
+
+@router.post(
+    "/{alert_id}/close",
+    response_model=TriageResponse,
+    summary="Close an alert locally with optional fail-safe upstream write-back",
+)
+async def close_alert(
+    alert_id: uuid.UUID,
+    payload: CloseAlertRequest,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db_manager: Annotated[DatabaseManager, Depends(get_db_manager)],
+    redis_manager: Annotated[RedisManager, Depends(get_redis_manager)],
+) -> TriageResponse:
+    """Close an alert locally and optionally mirror closure to QRadar / Trend Vision One."""
+    triage_payload = TriageRequest(
+        action=TriageAction.CLOSE,
+        classification=payload.classification,
+        justification=payload.justification,
+        analyst_id=payload.analyst_id,
+        sync_to_source=payload.sync_to_source,
+    )
+    return await triage_alert(
+        alert_id=alert_id,
+        payload=triage_payload,
+        request=request,
+        settings=settings,
+        db_manager=db_manager,
+        redis_manager=redis_manager,
     )
 
 
@@ -262,7 +300,7 @@ async def reopen_alert(
             if payload.analyst_id is None and actor.is_jwt_authenticated
             else payload
         )
-        service = TriageService(session)
+        service = TriageService(session, settings=settings)
         try:
             return await service.reopen_alert(
                 alert_id,

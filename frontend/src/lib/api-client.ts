@@ -68,7 +68,10 @@ export function isReadinessResponse(value: unknown): value is ReadinessResponse 
     typeof value.version === "string" &&
     typeof value.environment === "string" &&
     typeof value.timestamp === "string" &&
-    isDependencyStatus(value.dependencies)
+    isDependencyStatus(value.dependencies) &&
+    (value.writeback_enabled === undefined || typeof value.writeback_enabled === "boolean") &&
+    (value.notifications_enabled === undefined ||
+      typeof value.notifications_enabled === "boolean")
   );
 }
 

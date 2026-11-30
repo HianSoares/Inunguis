@@ -1,15 +1,21 @@
-"""Trend Vision One XDR connector (Workbench Alerts API + nextLink pagination + mock)."""
+"""Trend Vision One XDR connector (Workbench Alerts API + nextLink pagination + write-back)."""
 
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
+
+import structlog
 
 from app.connectors.base import (
     BaseConnector,
+    ConnectorError,
     PermanentConnectorError,
+    WritebackResult,
     is_placeholder_or_empty,
     validate_connector_url,
 )
 from app.models.enums import SourceTool
+
+logger = structlog.get_logger(__name__)
 
 _TREND_PAGE_SIZE = 200
 _TREND_MAX_PAGES = 50
@@ -23,6 +29,13 @@ _TREND_CLOSED_STATUSES: frozenset[str] = frozenset(
         "benign true positive",
     }
 )
+_TREND_RESOLUTION_MAP: dict[str, str] = {
+    "true_positive": "True Positive",
+    "false_positive": "False Positive",
+    "benign_expected": "Benign True Positive",
+    "expected_behavior": "Benign True Positive",
+    "inconclusive": "Closed",
+}
 
 
 def _is_active_workbench_item(item: dict[str, Any]) -> bool:
@@ -38,6 +51,7 @@ class TrendVisionOneConnector(BaseConnector):
 
     source_tool = SourceTool.TREND_VISION_ONE
     supports_state_reconciliation: bool = True
+    supports_writeback: bool = True
 
     def _get_base_url(self) -> str:
         return (self._settings.trend_v1_base_url or "").strip()
@@ -123,3 +137,80 @@ class TrendVisionOneConnector(BaseConnector):
             next_params = None
 
         return all_items
+
+    async def close_remote_alert(
+        self,
+        *,
+        external_alert_id: str,
+        resolution: str,
+        reason: str,
+        analyst: str,
+    ) -> WritebackResult:
+        """Close a Workbench alert in Trend Vision One via PATCH /v3.0/workbench/alerts/{id}."""
+        _ = (reason, analyst)
+        cleaned_id = external_alert_id.strip()
+        if not cleaned_id:
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                detail="Trend Vision One alert identifier cannot be empty.",
+            )
+
+        if self._settings.trend_v1_api_token is None:
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                detail="TREND_V1_API_TOKEN is missing.",
+            )
+        token = self._settings.trend_v1_api_token.get_secret_value().strip()
+        if not token:
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                detail="TREND_V1_API_TOKEN cannot be empty.",
+            )
+
+        mapped_status = _TREND_RESOLUTION_MAP.get(resolution.strip().lower(), "Closed")
+        encoded_id = quote(cleaned_id, safe="")
+
+        try:
+            resp = await self._request_response(
+                "PATCH",
+                f"/v3.0/workbench/alerts/{encoded_id}",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                },
+                json_body={
+                    "status": "Closed",
+                    "investigationStatus": mapped_status,
+                },
+                timeout_seconds=float(self._settings.writeback_timeout_seconds),
+                retry_attempts=1,
+            )
+        except ConnectorError as exc:
+            logger.warning(
+                "trend_v1_writeback_failed",
+                external_alert_id=external_alert_id,
+                status_code=exc.status_code,
+                error_type=type(exc).__name__,
+            )
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                http_status=exc.status_code,
+                detail=str(exc),
+            )
+
+        return WritebackResult(
+            status="success",
+            source_tool=self.source_tool,
+            external_alert_id=external_alert_id,
+            http_status=resp.status_code,
+            detail=f"Alerta Workbench atualizado para '{mapped_status}'.",
+        )

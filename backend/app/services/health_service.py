@@ -54,5 +54,7 @@ class HealthService:
                 postgres="ok" if pg_ok else "error",
                 redis="ok" if redis_ok else "error",
             ),
+            writeback_enabled=self._settings.writeback_enabled,
+            notifications_enabled=self._settings.notifications_enabled,
         )
         return all_ready, payload

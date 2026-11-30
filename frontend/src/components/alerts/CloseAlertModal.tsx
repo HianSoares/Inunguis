@@ -1,20 +1,23 @@
 "use client";
 
-import { X } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRight, X } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { CLASSIFICATION_LABELS } from "@/components/alerts/AlertBadges";
-import type { TriageClassification } from "@/types/alerts";
+import type { SourceTool, TriageClassification } from "@/types/alerts";
 
 interface CloseAlertModalProps {
   isOpen: boolean;
   alertTitle: string;
+  sourceTool?: SourceTool;
+  writebackEnabled?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
   onCloseModal: () => void;
   onConfirmClose: (payload: {
     classification: TriageClassification;
     justification: string;
+    sync_to_source: boolean;
   }) => Promise<void>;
 }
 
@@ -30,6 +33,8 @@ const MIN_JUSTIFICATION_LENGTH = 15;
 export function CloseAlertModal({
   isOpen,
   alertTitle,
+  sourceTool,
+  writebackEnabled = false,
   isSubmitting,
   errorMessage,
   onCloseModal,
@@ -37,7 +42,15 @@ export function CloseAlertModal({
 }: CloseAlertModalProps) {
   const [classification, setClassification] = useState<TriageClassification>("benign_expected");
   const [justification, setJustification] = useState<string>("");
+  const [syncToSource, setSyncToSource] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setSyncToSource(false);
+      setValidationError(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) {
     return null;
@@ -45,6 +58,8 @@ export function CloseAlertModal({
 
   const trimmedLength = justification.trim().length;
   const isLengthValid = trimmedLength >= MIN_JUSTIFICATION_LENGTH;
+  const isSourceSupported = sourceTool !== "wazuh";
+  const canToggleWriteback = writebackEnabled && isSourceSupported;
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -59,6 +74,7 @@ export function CloseAlertModal({
     await onConfirmClose({
       classification,
       justification: trimmed,
+      sync_to_source: canToggleWriteback ? syncToSource : false,
     });
   };
 
@@ -122,9 +138,8 @@ export function CloseAlertModal({
                 Justificativa Técnica
               </label>
               <span
-                className={`font-mono text-[11px] tabular-nums ${
-                  isLengthValid ? "text-emerald-400" : "text-amber-400"
-                }`}
+                className={`font-mono text-[11px] tabular-nums ${isLengthValid ? "text-emerald-400" : "text-amber-400"
+                  }`}
               >
                 {trimmedLength}/{MIN_JUSTIFICATION_LENGTH}
               </span>
@@ -144,6 +159,44 @@ export function CloseAlertModal({
               className="mt-1.5 w-full rounded border border-white/[0.08] bg-[#09090B] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
+
+          {sourceTool !== undefined && (
+            <div className="rounded border border-white/[0.08] bg-[#09090B] px-3 py-2.5">
+              <label
+                htmlFor="sync-to-source-toggle"
+                className={`flex items-start gap-2.5 ${canToggleWriteback ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+                  }`}
+              >
+                <input
+                  id="sync-to-source-toggle"
+                  type="checkbox"
+                  checked={canToggleWriteback ? syncToSource : false}
+                  disabled={isSubmitting || !canToggleWriteback}
+                  onChange={(event) => setSyncToSource(event.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-white/20 bg-[#13161C] text-emerald-500 focus:ring-emerald-500"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                    <span>Fechar também na ferramenta de origem (QRadar / Trend V1)</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-zinc-500" strokeWidth={1.75} />
+                  </div>
+                  {!writebackEnabled ? (
+                    <p className="mt-0.5 font-mono text-[10px] text-zinc-500">
+                      Desabilitado via WRITEBACK_ENABLED
+                    </p>
+                  ) : !isSourceSupported ? (
+                    <p className="mt-0.5 font-mono text-[10px] text-zinc-500">
+                      Conector Wazuh não suporta fechamento remoto
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      Falhas na origem não revertem o encerramento local.
+                    </p>
+                  )}
+                </div>
+              </label>
+            </div>
+          )}
 
           {(validationError || errorMessage) && (
             <div

@@ -1,5 +1,6 @@
-"""Ingestion orchestration service coordinating connectors, storage, and state reconciliation."""
+"""Ingestion orchestration service coordinating connectors, reconciliation, and notifications."""
 
+import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
@@ -17,18 +18,20 @@ from app.models.enums import (
     TriageAction,
 )
 from app.repositories import AlertRepository
+from app.repositories.incident_repo import IncidentRepository
 from app.schemas.ingestion import SourceSyncSummary, SyncResponse
 from app.services.audit_service import AuditService
-from app.services.correlation import CorrelationService
+from app.services.correlation import CorrelationResult, CorrelationService
 from app.services.learning_layer1 import Layer1LearningService
 from app.services.learning_layer2 import Layer2LearningService
+from app.services.notification_service import NotificationService
 from app.services.spike_detector import SpikeDetectorService
 
 logger = structlog.get_logger(__name__)
 
 
 class IngestionService:
-    """Coordinate fetching, normalizing, storing, and reconciling alerts with fault isolation."""
+    """Coordinate fetching, normalizing, storing, reconciling, and notifying on alerts."""
 
     def __init__(
         self,
@@ -38,6 +41,7 @@ class IngestionService:
         connectors: Sequence[BaseConnector] | None = None,
         redis_client: Redis | None = None,
         spike_detector: SpikeDetectorService | None = None,
+        notification_service: NotificationService | None = None,
     ) -> None:
         self._session = session
         self._settings = settings
@@ -45,6 +49,7 @@ class IngestionService:
             list(connectors) if connectors is not None else build_connectors(settings)
         )
         self._repo = AlertRepository(session)
+        self._incident_repo = IncidentRepository(session)
         self._audit_service = AuditService(session)
         resolved_detector = spike_detector
         if resolved_detector is None and redis_client is not None:
@@ -64,6 +69,10 @@ class IngestionService:
         self._correlation_service = CorrelationService(
             session,
             window_minutes=settings.correlation_window_minutes,
+        )
+        self._notification_service = notification_service or NotificationService(
+            settings=settings,
+            redis_client=redis_client,
         )
 
     async def _reconcile_missing_alerts(
@@ -125,6 +134,56 @@ class IngestionService:
         )
         return len(stale_alerts)
 
+    async def _dispatch_notifications(
+        self,
+        events: Sequence[tuple[uuid.UUID, CorrelationResult | None]],
+    ) -> None:
+        """Send non-blocking notifications for qualifying newly ingested alerts/incidents."""
+        if not (self._settings.notifications_enabled and not self._settings.ingestion_mock_mode):
+            return
+
+        for alert_id, corr_result in events:
+            try:
+                alert = await self._repo.get_by_id(alert_id)
+                if alert is None or alert.status == AlertStatus.CLOSED.value:
+                    continue
+
+                entity_rows = await self._repo.get_entities_for_alert(alert.id)
+                entity_labels = [
+                    f"{entity.entity_type}:{entity.entity_value}" for entity, _role in entity_rows
+                ]
+                await self._notification_service.notify_alert(
+                    alert_id=str(alert.id),
+                    title=alert.title,
+                    severity=alert.severity,
+                    risk_score=alert.risk_score,
+                    source_tool=alert.source_tool,
+                    entities=entity_labels,
+                )
+
+                if (
+                    self._settings.notifications_on_cross_tool_incident
+                    and corr_result is not None
+                    and corr_result.correlated
+                    and corr_result.distinct_tools_count >= 2
+                    and corr_result.incident_id is not None
+                ):
+                    incident = await self._incident_repo.get_by_id(corr_result.incident_id)
+                    if incident is not None:
+                        await self._notification_service.notify_incident(
+                            incident_id=str(incident.id),
+                            title=incident.title,
+                            risk_score_max=incident.risk_score_max,
+                            source_tools=list(incident.source_tools),
+                            entities=entity_labels,
+                        )
+            except Exception as exc:
+                logger.warning(
+                    "ingestion_notification_failed",
+                    alert_id=str(alert_id),
+                    error_type=type(exc).__name__,
+                )
+
     async def sync(self, sources: list[SourceTool] | None = None) -> SyncResponse:
         """Execute ingestion across selected connectors, isolating per-source failures."""
         selected = set(sources) if sources else None
@@ -156,6 +215,7 @@ class IngestionService:
                 created = 0
                 deduplicated = 0
                 remote_external_ids: set[str] = set()
+                created_events: list[tuple[uuid.UUID, CorrelationResult | None]] = []
 
                 for alert_input in normalized_alerts:
                     remote_external_ids.add(alert_input.external_alert_id)
@@ -167,7 +227,8 @@ class IngestionService:
                             await self._learning_layer2.evaluate_and_index_ingested_alert(
                                 alert_id
                             )
-                            await self._correlation_service.correlate_alert(alert_id)
+                            corr_result = await self._correlation_service.correlate_alert(alert_id)
+                            created_events.append((alert_id, corr_result))
                         created += 1
                     else:
                         deduplicated += 1
@@ -183,6 +244,9 @@ class IngestionService:
                     )
 
                 await self._session.commit()
+                if created_events:
+                    await self._dispatch_notifications(created_events)
+
                 fetched = len(normalized_alerts)
                 total_fetched += fetched
                 total_created += created

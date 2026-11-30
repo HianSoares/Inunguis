@@ -8,6 +8,7 @@ import type {
   AlertSeverity,
   AlertStatus,
   AlertSummary,
+  CloseAlertRequestPayload,
   CriticalityTier,
   EntityType,
   QueueType,
@@ -21,6 +22,7 @@ import type {
   TriageHistoryItem,
   TriageRequestPayload,
   TriageResponse,
+  WritebackResult,
 } from "@/types/alerts";
 
 const ALERTS_TIMEOUT_MS = 10000;
@@ -186,11 +188,30 @@ export function isAlertListResponse(value: unknown): value is AlertListResponse 
   );
 }
 
+function isWritebackResult(value: unknown): value is WritebackResult {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    (value.status === "success" || value.status === "failed" || value.status === "skipped") &&
+    isInSet<SourceTool>(value.source_tool, SOURCE_TOOLS) &&
+    typeof value.external_alert_id === "string" &&
+    (value.http_status === null || typeof value.http_status === "number") &&
+    typeof value.detail === "string"
+  );
+}
+
 export function isTriageResponse(value: unknown): value is TriageResponse {
   if (!isRecord(value)) {
     return false;
   }
-  return isAlertDetail(value.alert) && isTriageHistoryItem(value.triage_entry);
+  return (
+    isAlertDetail(value.alert) &&
+    isTriageHistoryItem(value.triage_entry) &&
+    (value.writeback_result === undefined ||
+      value.writeback_result === null ||
+      isWritebackResult(value.writeback_result))
+  );
 }
 
 export function isSimilarAlertItem(value: unknown): value is SimilarAlertItem {
@@ -441,6 +462,21 @@ export async function submitAlertTriage(
     signal,
     validator: isTriageResponse,
     endpointLabel: `/api/v1/alerts/${encodedId}/triage`,
+  });
+}
+
+export async function closeAlertWithWriteback(
+  alertId: string,
+  payload: CloseAlertRequestPayload,
+  signal?: AbortSignal,
+): Promise<TriageResponse> {
+  const encodedId = encodeURIComponent(alertId);
+  return requestJson<TriageResponse>(`/api/v1/alerts/${encodedId}/close`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+    validator: isTriageResponse,
+    endpointLabel: `/api/v1/alerts/${encodedId}/close`,
   });
 }
 

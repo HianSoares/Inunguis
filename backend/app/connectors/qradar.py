@@ -1,16 +1,28 @@
-"""IBM QRadar SIEM connector (Offenses API + paginated Range fetching + mock support)."""
+"""IBM QRadar SIEM connector (Offenses API + paginated Range fetching + write-back)."""
 
+import re
 from typing import Any
+
+import structlog
 
 from app.connectors.base import (
     BaseConnector,
+    ConnectorError,
     PermanentConnectorError,
+    WritebackResult,
     is_placeholder_or_empty,
 )
 from app.models.enums import SourceTool
 
+logger = structlog.get_logger(__name__)
+
 _QRADAR_PAGE_SIZE = 200
 _QRADAR_MAX_PAGES = 50
+_QRADAR_OFFENSE_ID_RE = re.compile(r"^(?:QR-OFF-)?(\d+)$")
+_RESOLUTION_ALIASES: dict[str, str] = {
+    "benign_expected": "expected_behavior",
+    "expected_behavior": "benign_expected",
+}
 
 
 class QRadarConnector(BaseConnector):
@@ -18,6 +30,7 @@ class QRadarConnector(BaseConnector):
 
     source_tool = SourceTool.QRADAR
     supports_state_reconciliation: bool = True
+    supports_writeback: bool = True
 
     def _get_base_url(self) -> str:
         return (self._settings.qradar_base_url or "").strip()
@@ -34,6 +47,16 @@ class QRadarConnector(BaseConnector):
             else None
         )
         return not is_placeholder_or_empty(token)
+
+    def _resolve_closing_reason_id(self, resolution: str) -> int:
+        reason_map = self._settings.qradar_closing_reason_map
+        normalized = resolution.strip().lower()
+        if normalized in reason_map:
+            return reason_map[normalized]
+        alias = _RESOLUTION_ALIASES.get(normalized)
+        if alias is not None and alias in reason_map:
+            return reason_map[alias]
+        return self._settings.qradar_default_closing_reason_id
 
     async def _fetch_remote_items(self) -> list[dict[str, Any]]:
         if self._settings.qradar_sec_token is None:
@@ -69,3 +92,102 @@ class QRadarConnector(BaseConnector):
             offset += _QRADAR_PAGE_SIZE
 
         return all_items
+
+    async def close_remote_alert(
+        self,
+        *,
+        external_alert_id: str,
+        resolution: str,
+        reason: str,
+        analyst: str,
+    ) -> WritebackResult:
+        """Close an offense on IBM QRadar and attach a best-effort triage note."""
+        match = _QRADAR_OFFENSE_ID_RE.fullmatch(external_alert_id.strip())
+        if match is None:
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                detail="Invalid QRadar offense identifier format.",
+            )
+        offense_id = match.group(1)
+
+        if self._settings.qradar_sec_token is None:
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                detail="QRADAR_SEC_TOKEN is missing.",
+            )
+        token = self._settings.qradar_sec_token.get_secret_value().strip()
+        if not token:
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                detail="QRADAR_SEC_TOKEN cannot be empty.",
+            )
+
+        headers = {
+            "SEC": token,
+            "Accept": "application/json",
+            "Version": "19.0",
+        }
+        closing_reason_id = self._resolve_closing_reason_id(resolution)
+        timeout_sec = float(self._settings.writeback_timeout_seconds)
+
+        try:
+            close_resp = await self._request_response(
+                "POST",
+                f"/api/siem/offenses/{offense_id}",
+                headers=headers,
+                params={
+                    "status": "CLOSED",
+                    "closing_reason_id": closing_reason_id,
+                },
+                timeout_seconds=timeout_sec,
+                retry_attempts=1,
+            )
+        except ConnectorError as exc:
+            logger.warning(
+                "qradar_writeback_failed",
+                external_alert_id=external_alert_id,
+                status_code=exc.status_code,
+                error_type=type(exc).__name__,
+            )
+            return WritebackResult(
+                status="failed",
+                source_tool=self.source_tool,
+                external_alert_id=external_alert_id,
+                http_status=exc.status_code,
+                detail=str(exc),
+            )
+
+        note_text = f"[Inunguis SOAR] Fechado por {analyst} ({resolution}): {reason}"[:2000]
+        try:
+            await self._request_response(
+                "POST",
+                f"/api/siem/offenses/{offense_id}/notes",
+                headers=headers,
+                params={"note_text": note_text},
+                timeout_seconds=timeout_sec,
+                retry_attempts=1,
+            )
+        except ConnectorError as exc:
+            logger.warning(
+                "qradar_writeback_note_failed",
+                external_alert_id=external_alert_id,
+                status_code=exc.status_code,
+                error_type=type(exc).__name__,
+            )
+
+        return WritebackResult(
+            status="success",
+            source_tool=self.source_tool,
+            external_alert_id=external_alert_id,
+            http_status=close_resp.status_code,
+            detail=(
+                f"Offense {offense_id} fechada no QRadar "
+                f"(closing_reason_id={closing_reason_id})."
+            ),
+        )

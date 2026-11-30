@@ -1,13 +1,15 @@
-"""Domain service for prioritized triage inbox queries and alert state transitions."""
+"""Domain service for prioritized triage inbox queries, transitions, and fail-safe write-back."""
 
 import math
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.connectors import BaseConnector, WritebackResult, build_connectors
+from app.core.config import Settings, get_settings
 from app.core.lgpd import mask_pii_payload
 from app.models.alert import Alert
 from app.models.enums import (
@@ -33,6 +35,7 @@ from app.schemas.alert import (
     TriageHistoryItem,
     TriageRequest,
     TriageResponse,
+    WritebackResultResponse,
 )
 from app.services.audit_service import AuditService
 from app.services.learning_layer1 import Layer1LearningService
@@ -55,8 +58,16 @@ class InvalidTriageTransitionError(ValueError):
 class TriageService:
     """Orchestrate prioritized inbox reads, alert detail hydration, and triage actions."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        settings: Settings | None = None,
+        connectors: Sequence[BaseConnector] | None = None,
+    ) -> None:
         self._session = session
+        self._settings = settings
+        self._connectors = list(connectors) if connectors is not None else None
         self._repo = AlertRepository(session)
         self._rule_repo = LearnedRuleRepository(session)
         self._risk_service = RiskScoreService()
@@ -83,6 +94,131 @@ class TriageService:
         if delta_seconds <= 0:
             return 0
         return math.ceil(delta_seconds / 86400)
+
+    def _resolve_connector(
+        self,
+        source_tool: SourceTool,
+        settings: Settings,
+    ) -> BaseConnector | None:
+        pool = (
+            self._connectors
+            if self._connectors is not None
+            else build_connectors(settings)
+        )
+        for connector in pool:
+            if connector.source_tool == source_tool:
+                return connector
+        return None
+
+    async def _execute_writeback(
+        self,
+        *,
+        alert: Alert,
+        classification: TriageClassification | None,
+        justification: str,
+        analyst_id: uuid.UUID,
+        analyst_username: str,
+        source_ip: str | None,
+        correlation_id: str | None,
+    ) -> WritebackResultResponse:
+        """Attempt remote source close safely AFTER local closure commit."""
+        cfg = self._settings or get_settings()
+        source_tool = SourceTool(alert.source_tool)
+
+        if not cfg.writeback_enabled:
+            outcome = WritebackResult(
+                status="skipped",
+                source_tool=source_tool,
+                external_alert_id=alert.external_alert_id,
+                detail="Write-back globalmente desabilitado (WRITEBACK_ENABLED=false).",
+            )
+        elif cfg.ingestion_mock_mode:
+            outcome = WritebackResult(
+                status="skipped",
+                source_tool=source_tool,
+                external_alert_id=alert.external_alert_id,
+                detail="Write-back ignorado em modo mock offline.",
+            )
+        else:
+            connector = self._resolve_connector(source_tool, cfg)
+            if connector is None or not connector.supports_writeback:
+                outcome = WritebackResult(
+                    status="skipped",
+                    source_tool=source_tool,
+                    external_alert_id=alert.external_alert_id,
+                    detail=f"Conector {source_tool.value} não suporta fechamento remoto.",
+                )
+            elif not connector.is_configured():
+                outcome = WritebackResult(
+                    status="skipped",
+                    source_tool=source_tool,
+                    external_alert_id=alert.external_alert_id,
+                    detail=f"Credenciais live do conector {source_tool.value} não configuradas.",
+                )
+            else:
+                resolution = (
+                    classification.value
+                    if classification is not None
+                    else "inconclusive"
+                )
+                try:
+                    outcome = await connector.close_remote_alert(
+                        external_alert_id=alert.external_alert_id,
+                        resolution=resolution,
+                        reason=justification,
+                        analyst=analyst_username,
+                    )
+                except Exception as exc:
+                    outcome = WritebackResult(
+                        status="failed",
+                        source_tool=source_tool,
+                        external_alert_id=alert.external_alert_id,
+                        detail=f"Erro inesperado no write-back: {type(exc).__name__}",
+                    )
+
+        wb_now = datetime.now(tz=UTC)
+        status_note = (
+            f"[Write-back {outcome.status}"
+            f"{f' HTTP {outcome.http_status}' if outcome.http_status is not None else ''}] "
+            f"{outcome.detail}"
+        ).strip()
+        queue = QueueType(alert.queue_type)
+        await self._repo.add_triage_history(
+            alert_id=alert.id,
+            analyst_id=analyst_id,
+            action=TriageAction.CLOSE,
+            classification=classification,
+            justification=status_note,
+            previous_queue=queue,
+            new_queue=queue,
+            created_at=wb_now,
+        )
+        await self._audit_service.record_event(
+            actor_type=AuditActorType.USER,
+            actor_id=analyst_id,
+            action="alert.writeback.close",
+            target_type="alert",
+            target_id=str(alert.id),
+            source_ip=source_ip,
+            correlation_id=correlation_id,
+            details={
+                "source_tool": source_tool.value,
+                "external_alert_id": alert.external_alert_id,
+                "status": outcome.status,
+                "http_status": outcome.http_status,
+                "detail": outcome.detail,
+            },
+            created_at=wb_now,
+        )
+        await self._session.commit()
+
+        return WritebackResultResponse(
+            status=outcome.status,
+            source_tool=outcome.source_tool,
+            external_alert_id=outcome.external_alert_id,
+            http_status=outcome.http_status,
+            detail=outcome.detail,
+        )
 
     async def list_alerts(
         self,
@@ -157,7 +293,7 @@ class TriageService:
         source_ip: str | None = None,
         correlation_id: str | None = None,
     ) -> TriageResponse:
-        """Validate state transition, update alert, and persist triage history entry."""
+        """Validate state transition, persist local triage first, then optional write-back."""
         alert = await self._repo.get_by_id(alert_id)
         if alert is None:
             raise AlertNotFoundError(f"Alert {alert_id} not found.")
@@ -238,7 +374,20 @@ class TriageService:
                 classification=payload.classification,
                 justification=payload.justification,
             )
+        # Fail-safe rule: persist local closure durably before touching upstream tools.
         await self._session.commit()
+
+        writeback_result: WritebackResultResponse | None = None
+        if payload.action == TriageAction.CLOSE and payload.sync_to_source:
+            writeback_result = await self._execute_writeback(
+                alert=alert,
+                classification=payload.classification,
+                justification=payload.justification,
+                analyst_id=analyst.id,
+                analyst_username=analyst.username,
+                source_ip=source_ip,
+                correlation_id=correlation_id,
+            )
 
         detail = await self._build_detail_response(alert)
         entry_dto = TriageHistoryItem(
@@ -258,7 +407,11 @@ class TriageService:
             new_queue=QueueType(entry.new_queue),
             created_at=entry.created_at,
         )
-        return TriageResponse(alert=detail, triage_entry=entry_dto)
+        return TriageResponse(
+            alert=detail,
+            triage_entry=entry_dto,
+            writeback_result=writeback_result,
+        )
 
     async def reopen_alert(
         self,
@@ -390,7 +543,7 @@ class TriageService:
             for row, username in history_rows
         ]
 
-        lgpd_enabled = get_settings().lgpd_pii_masking_enabled
+        lgpd_enabled = (self._settings or get_settings()).lgpd_pii_masking_enabled
         masked_raw = mask_pii_payload(dict(alert.raw_payload), enabled=lgpd_enabled)
         return AlertDetailResponse(
             id=alert.id,

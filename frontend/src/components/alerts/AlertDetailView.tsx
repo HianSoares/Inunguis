@@ -28,11 +28,12 @@ import { CollapsibleJsonPanel } from "@/components/alerts/CollapsibleJsonPanel";
 import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
+  closeAlertWithWriteback,
   fetchAlertDetail,
   reopenAlertToTriage,
   submitAlertTriage,
 } from "@/lib/alerts-api";
-import { ApiClientError } from "@/lib/api-client";
+import { ApiClientError, fetchReadinessStatus } from "@/lib/api-client";
 import type { AlertDetail, TriageClassification } from "@/types/alerts";
 
 type DetailState =
@@ -51,13 +52,32 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
   const [isCloseModalOpen, setIsCloseModalOpen] = useState<boolean>(false);
   const [isCloseSubmitting, setIsCloseSubmitting] = useState<boolean>(false);
   const [closeError, setCloseError] = useState<string | null>(null);
+  const [writebackEnabled, setWritebackEnabled] = useState<boolean>(false);
 
   const [reopenJustification, setReopenJustification] = useState<string>("");
   const [isReopenSubmitting, setIsReopenSubmitting] = useState<boolean>(false);
   const [actionFeedback, setActionFeedback] = useState<{
-    kind: "success" | "error";
+    kind: "success" | "warning" | "error";
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchReadinessStatus(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setWritebackEnabled(Boolean(res.data.writeback_enabled));
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setWritebackEnabled(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, []);
 
   const reloadDetail = useCallback((): void => {
     setState({ kind: "loading" });
@@ -122,23 +142,42 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
   const handleConfirmClose = async (payload: {
     classification: TriageClassification;
     justification: string;
+    sync_to_source: boolean;
   }): Promise<void> => {
     setIsCloseSubmitting(true);
     setCloseError(null);
     setActionFeedback(null);
     try {
-      const result = await submitAlertTriage(alertId, {
-        action: "close",
+      const result = await closeAlertWithWriteback(alertId, {
         classification: payload.classification,
         justification: payload.justification,
+        sync_to_source: payload.sync_to_source,
       });
       setState({ kind: "ready", alert: result.alert });
       setIsCloseModalOpen(false);
       setMemoryRefreshTick((prev) => prev + 1);
-      setActionFeedback({
-        kind: "success",
-        message: "Alerta encerrado e registrado na trilha auditável.",
-      });
+      const wb = result.writeback_result;
+      if (wb && wb.status === "failed") {
+        setActionFeedback({
+          kind: "warning",
+          message: `Alerta encerrado localmente, mas falhou ao fechar na origem (${wb.detail}).`,
+        });
+      } else if (wb && wb.status === "success") {
+        setActionFeedback({
+          kind: "success",
+          message: `Alerta encerrado localmente e sincronizado com a origem (${wb.detail}).`,
+        });
+      } else if (wb && wb.status === "skipped") {
+        setActionFeedback({
+          kind: "success",
+          message: `Alerta encerrado localmente (write-back ignorado: ${wb.detail}).`,
+        });
+      } else {
+        setActionFeedback({
+          kind: "success",
+          message: "Alerta encerrado e registrado na trilha auditável.",
+        });
+      }
     } catch (err: unknown) {
       const message =
         err instanceof ApiClientError
@@ -271,7 +310,9 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
           className={`rounded-md border px-4 py-2.5 text-xs font-medium ${
             actionFeedback.kind === "success"
               ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
-              : "border-red-500/25 bg-red-500/10 text-red-300"
+              : actionFeedback.kind === "warning"
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                : "border-red-500/25 bg-red-500/10 text-red-300"
           }`}
         >
           {actionFeedback.message}
@@ -521,6 +562,8 @@ export function AlertDetailView({ alertId }: { alertId: string }) {
       <CloseAlertModal
         isOpen={isCloseModalOpen}
         alertTitle={alert.title}
+        sourceTool={alert.source_tool}
+        writebackEnabled={writebackEnabled}
         isSubmitting={isCloseSubmitting}
         errorMessage={closeError}
         onCloseModal={() => setIsCloseModalOpen(false)}

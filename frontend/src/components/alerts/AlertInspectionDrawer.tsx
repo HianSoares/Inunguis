@@ -31,11 +31,12 @@ import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
 import { JsonViewer } from "@/components/ui/JsonViewer";
 import { SlideOverDrawer } from "@/components/ui/SlideOverDrawer";
 import {
+  closeAlertWithWriteback,
   fetchAlertDetail,
   reopenAlertToTriage,
   submitAlertTriage,
 } from "@/lib/alerts-api";
-import { ApiClientError } from "@/lib/api-client";
+import { ApiClientError, fetchReadinessStatus } from "@/lib/api-client";
 import type { AlertDetail, TriageClassification } from "@/types/alerts";
 
 type DrawerTab = "overview" | "entities" | "memory" | "payload" | "timeline";
@@ -68,12 +69,31 @@ export function AlertInspectionDrawer({
   const [isCloseModalOpen, setIsCloseModalOpen] = useState<boolean>(false);
   const [isCloseSubmitting, setIsCloseSubmitting] = useState<boolean>(false);
   const [closeError, setCloseError] = useState<string | null>(null);
+  const [writebackEnabled, setWritebackEnabled] = useState<boolean>(false);
   const [reopenJustification, setReopenJustification] = useState<string>("");
   const [isReopenSubmitting, setIsReopenSubmitting] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{
-    kind: "success" | "error";
+    kind: "success" | "warning" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchReadinessStatus(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setWritebackEnabled(Boolean(res.data.writeback_enabled));
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setWritebackEnabled(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!alertId) {
@@ -145,6 +165,7 @@ export function AlertInspectionDrawer({
   const handleConfirmClose = async (payload: {
     classification: TriageClassification;
     justification: string;
+    sync_to_source: boolean;
   }): Promise<void> => {
     if (!alertId) {
       return;
@@ -153,19 +174,37 @@ export function AlertInspectionDrawer({
     setCloseError(null);
     setFeedback(null);
     try {
-      const response = await submitAlertTriage(alertId, {
-        action: "close",
+      const response = await closeAlertWithWriteback(alertId, {
         classification: payload.classification,
         justification: payload.justification,
+        sync_to_source: payload.sync_to_source,
       });
       setState({ kind: "ready", alert: response.alert });
       setIsCloseModalOpen(false);
       setMemoryTick((prev) => prev + 1);
       onAlertUpdated?.(response.alert);
-      setFeedback({
-        kind: "success",
-        text: "Alerta encerrado e registrado na trilha auditável.",
-      });
+      const wb = response.writeback_result;
+      if (wb && wb.status === "failed") {
+        setFeedback({
+          kind: "warning",
+          text: `Alerta encerrado localmente, mas falhou ao fechar na origem (${wb.detail}).`,
+        });
+      } else if (wb && wb.status === "success") {
+        setFeedback({
+          kind: "success",
+          text: `Alerta encerrado localmente e sincronizado com a origem (${wb.detail}).`,
+        });
+      } else if (wb && wb.status === "skipped") {
+        setFeedback({
+          kind: "success",
+          text: `Alerta encerrado localmente (write-back ignorado: ${wb.detail}).`,
+        });
+      } else {
+        setFeedback({
+          kind: "success",
+          text: "Alerta encerrado e registrado na trilha auditável.",
+        });
+      }
     } catch (err: unknown) {
       setCloseError(
         err instanceof ApiClientError ? err.message : "Erro ao encerrar alerta.",
@@ -321,7 +360,9 @@ export function AlertInspectionDrawer({
                 className={`rounded border px-3 py-2 text-xs font-medium ${
                   feedback.kind === "success"
                     ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
-                    : "border-red-500/25 bg-red-500/10 text-red-300"
+                    : feedback.kind === "warning"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      : "border-red-500/25 bg-red-500/10 text-red-300"
                 }`}
               >
                 {feedback.text}
@@ -639,6 +680,8 @@ export function AlertInspectionDrawer({
         <CloseAlertModal
           isOpen={isCloseModalOpen}
           alertTitle={alert.title}
+          sourceTool={alert.source_tool}
+          writebackEnabled={writebackEnabled}
           isSubmitting={isCloseSubmitting}
           errorMessage={closeError}
           onCloseModal={() => setIsCloseModalOpen(false)}

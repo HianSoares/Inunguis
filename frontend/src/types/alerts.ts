@@ -98,6 +98,21 @@ export interface TriageRequestPayload {
   action: TriageAction;
   classification?: TriageClassification | null;
   justification: string;
+  sync_to_source?: boolean;
+}
+
+export interface CloseAlertRequestPayload {
+  classification: TriageClassification;
+  justification: string;
+  sync_to_source?: boolean;
+}
+
+export interface WritebackResult {
+  status: "success" | "failed" | "skipped";
+  source_tool: SourceTool;
+  external_alert_id: string;
+  http_status: number | null;
+  detail: string;
 }
 
 export interface ReopenAlertPayload {
@@ -107,6 +122,7 @@ export interface ReopenAlertPayload {
 export interface TriageResponse {
   alert: AlertDetail;
   triage_entry: TriageHistoryItem;
+  writeback_result?: WritebackResult | null;
 }
 
 export interface AlertListQuery {

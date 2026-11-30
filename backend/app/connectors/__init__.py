@@ -8,6 +8,7 @@ from app.connectors.base import (
     PermanentConnectorError,
     SSRFValidationError,
     TransientConnectorError,
+    WritebackResult,
     validate_connector_url,
 )
 from app.connectors.qradar import QRadarConnector
@@ -17,7 +18,7 @@ from app.core.config import Settings
 
 
 def build_connectors(settings: Settings) -> list[BaseConnector]:
-    """Instantiate all official HUB SOAR connectors with shared settings."""
+    """Instantiate all official Inunguis SOAR connectors with shared settings."""
     return [
         QRadarConnector(settings=settings),
         TrendVisionOneConnector(settings=settings),
@@ -36,6 +37,7 @@ __all__ = [
     "TransientConnectorError",
     "TrendVisionOneConnector",
     "WazuhConnector",
+    "WritebackResult",
     "build_connectors",
     "validate_connector_url",
 ]
