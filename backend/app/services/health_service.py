@@ -56,5 +56,8 @@ class HealthService:
             ),
             writeback_enabled=self._settings.writeback_enabled,
             notifications_enabled=self._settings.notifications_enabled,
+            playbooks_enabled=self._settings.playbooks_enabled,
+            playbooks_dry_run=self._settings.playbooks_dry_run,
+            containment_enabled=self._settings.containment_enabled,
         )
         return all_ready, payload

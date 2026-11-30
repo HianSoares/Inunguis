@@ -91,6 +91,14 @@ class Settings(BaseSettings):
     ad_cache_ttl_seconds: int = 3600
     ad_tls_verify: bool = True
 
+    playbooks_enabled: bool = False
+    playbooks_dry_run: bool = True
+    playbooks_dir: str = "app/playbooks/definitions"
+
+    containment_enabled: bool = False
+    qradar_blocklist_reference_set: str = "Inunguis_Blocked_IPs"
+    containment_timeout_seconds: int = 10
+
     qradar_base_url: str | None = None
     trend_v1_base_url: str | None = None
     wazuh_indexer_url: str | None = None

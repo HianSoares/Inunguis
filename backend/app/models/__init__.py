@@ -22,6 +22,7 @@ from app.models.enums import (
 )
 from app.models.incident import Incident, IncidentAlert
 from app.models.learned_rule import LearnedRule
+from app.models.playbook_run import PlaybookRun
 from app.models.triage import TriageHistory
 from app.models.user import User
 
@@ -43,6 +44,7 @@ __all__ = [
     "IncidentStatus",
     "LearnedRule",
     "LearnedRuleStatus",
+    "PlaybookRun",
     "QueueType",
     "RuleClassification",
     "SourceTool",

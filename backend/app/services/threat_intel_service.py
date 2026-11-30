@@ -11,11 +11,13 @@ import structlog
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from app.connectors.base import is_placeholder_or_empty
+from app.connectors.base import is_placeholder_or_empty, is_public_ip
 from app.core.config import Settings
 from app.models.enums import EntityType
 
 logger = structlog.get_logger(__name__)
+
+__all__ = ["ThreatIntelService", "is_public_domain", "is_public_ip"]
 
 _SUPPORTED_TI_TYPES: frozenset[EntityType] = frozenset(
     {
@@ -35,24 +37,6 @@ _INTERNAL_DOMAIN_SUFFIXES: tuple[str, ...] = (
 )
 
 IocVerdict = Literal["malicious", "suspicious", "benign", "clean", "skipped"]
-
-
-def is_public_ip(value: str) -> bool:
-    """Return True only when value is a valid globally routable IP address."""
-    try:
-        addr = ipaddress.ip_address(value.strip())
-    except ValueError:
-        return False
-
-    return bool(
-        addr.is_global
-        and not addr.is_private
-        and not addr.is_loopback
-        and not addr.is_link_local
-        and not addr.is_multicast
-        and not addr.is_reserved
-        and not addr.is_unspecified
-    )
 
 
 def is_public_domain(value: str) -> bool:

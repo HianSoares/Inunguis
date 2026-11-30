@@ -1,0 +1,21 @@
+id: high-risk-qradar-containment
+name: QRadar High-Risk Brute Force Containment
+description: Playbook de contencao automatica para forca bruta critica no QRadar (desligado por padrao).
+enabled: false
+trigger: on_alert_created
+conditions:
+  - field: source_tool
+    operator: eq
+    value: qradar
+  - field: risk_score
+    operator: gte
+    value: 90
+  - field: category
+    operator: contains
+    value: Brute
+actions:
+  - type: enrich_alert
+    params: {}
+  - type: block_ip_qradar
+    params:
+      reason: Contencao automatica por playbook de alto risco

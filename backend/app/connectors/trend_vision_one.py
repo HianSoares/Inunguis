@@ -8,6 +8,7 @@ import structlog
 from app.connectors.base import (
     BaseConnector,
     ConnectorError,
+    ContainmentActionResult,
     PermanentConnectorError,
     WritebackResult,
     is_placeholder_or_empty,
@@ -213,4 +214,84 @@ class TrendVisionOneConnector(BaseConnector):
             external_alert_id=external_alert_id,
             http_status=resp.status_code,
             detail=f"Alerta Workbench atualizado para '{mapped_status}'.",
+        )
+
+    async def isolate_endpoint(
+        self,
+        *,
+        endpoint: str,
+        reason: str,
+        analyst: str,
+    ) -> ContainmentActionResult:
+        """Isolate a compromised host/endpoint via Trend Vision One Response API."""
+        cleaned_endpoint = endpoint.strip()
+        if not cleaned_endpoint:
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="isolate_endpoint",
+                target="",
+                detail="Endpoint name/GUID cannot be empty.",
+            )
+
+        if self._settings.trend_v1_api_token is None:
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="isolate_endpoint",
+                target=cleaned_endpoint,
+                detail="TREND_V1_API_TOKEN is missing.",
+            )
+        token = self._settings.trend_v1_api_token.get_secret_value().strip()
+        if not token or is_placeholder_or_empty(token):
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="isolate_endpoint",
+                target=cleaned_endpoint,
+                detail="TREND_V1_API_TOKEN cannot be empty or placeholder.",
+            )
+
+        description = f"[Inunguis SOAR] {analyst}: {reason.strip()}"[:256]
+        timeout_sec = float(self._settings.containment_timeout_seconds)
+        try:
+            resp = await self._request_response(
+                "POST",
+                "/v3.0/response/endpoints/isolate",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                },
+                json_body=[
+                    {
+                        "endpointName": cleaned_endpoint,
+                        "description": description,
+                    }
+                ],
+                timeout_seconds=timeout_sec,
+                retry_attempts=1,
+            )
+        except ConnectorError as exc:
+            logger.warning(
+                "trend_v1_containment_isolate_failed",
+                status_code=exc.status_code,
+                error_type=type(exc).__name__,
+            )
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="isolate_endpoint",
+                target=cleaned_endpoint,
+                http_status=exc.status_code,
+                detail=str(exc),
+            )
+
+        return ContainmentActionResult(
+            status="success",
+            source_tool=self.source_tool,
+            action="isolate_endpoint",
+            target=cleaned_endpoint,
+            http_status=resp.status_code,
+            detail=f"Solicitado isolamento do endpoint '{cleaned_endpoint}' no Trend Vision One.",
         )

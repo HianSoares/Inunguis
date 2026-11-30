@@ -40,3 +40,6 @@ class ReadinessResponse(BaseModel):
     dependencies: DependencyStatus
     writeback_enabled: bool = False
     notifications_enabled: bool = False
+    playbooks_enabled: bool = False
+    playbooks_dry_run: bool = True
+    containment_enabled: bool = False

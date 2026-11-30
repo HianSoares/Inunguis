@@ -2,15 +2,18 @@
 
 import re
 from typing import Any
+from urllib.parse import quote
 
 import structlog
 
 from app.connectors.base import (
     BaseConnector,
     ConnectorError,
+    ContainmentActionResult,
     PermanentConnectorError,
     WritebackResult,
     is_placeholder_or_empty,
+    is_public_ip,
 )
 from app.models.enums import SourceTool
 
@@ -190,4 +193,96 @@ class QRadarConnector(BaseConnector):
                 f"Offense {offense_id} fechada no QRadar "
                 f"(closing_reason_id={closing_reason_id})."
             ),
+        )
+
+    async def block_ip_in_reference_set(
+        self,
+        *,
+        ip: str,
+        reason: str,
+        analyst: str,
+    ) -> ContainmentActionResult:
+        """Add a validated public IP to the configured QRadar Reference Set blocklist."""
+        _ = (reason, analyst)
+        cleaned_ip = ip.strip()
+        if not is_public_ip(cleaned_ip):
+            return ContainmentActionResult(
+                status="blocked",
+                source_tool=self.source_tool,
+                action="block_ip",
+                target=cleaned_ip,
+                detail=(
+                    "Bloqueado pela proteção anti-auto-DoS: "
+                    "IP privado, reservado, loopback ou inválido."
+                ),
+            )
+
+        if self._settings.qradar_sec_token is None:
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="block_ip",
+                target=cleaned_ip,
+                detail="QRADAR_SEC_TOKEN is missing.",
+            )
+        token = self._settings.qradar_sec_token.get_secret_value().strip()
+        if not token or is_placeholder_or_empty(token):
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="block_ip",
+                target=cleaned_ip,
+                detail="QRADAR_SEC_TOKEN cannot be empty or placeholder.",
+            )
+
+        ref_set = self._settings.qradar_blocklist_reference_set.strip()
+        if not ref_set:
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="block_ip",
+                target=cleaned_ip,
+                detail="QRADAR_BLOCKLIST_REFERENCE_SET is empty.",
+            )
+
+        encoded_set = quote(ref_set, safe="")
+        timeout_sec = float(self._settings.containment_timeout_seconds)
+        try:
+            resp = await self._request_response(
+                "POST",
+                f"/api/reference_data/sets/{encoded_set}",
+                headers={
+                    "SEC": token,
+                    "Accept": "application/json",
+                    "Version": "19.0",
+                },
+                params={
+                    "value": cleaned_ip,
+                    "source": "Inunguis SOAR",
+                },
+                timeout_seconds=timeout_sec,
+                retry_attempts=1,
+            )
+        except ConnectorError as exc:
+            logger.warning(
+                "qradar_containment_block_ip_failed",
+                status_code=exc.status_code,
+                error_type=type(exc).__name__,
+            )
+            return ContainmentActionResult(
+                status="failed",
+                source_tool=self.source_tool,
+                action="block_ip",
+                target=cleaned_ip,
+                http_status=exc.status_code,
+                detail=str(exc),
+            )
+
+        return ContainmentActionResult(
+            status="success",
+            source_tool=self.source_tool,
+            action="block_ip",
+            target=cleaned_ip,
+            http_status=resp.status_code,
+            detail=f"IP {cleaned_ip} adicionado ao Reference Set '{ref_set}' no QRadar.",
         )

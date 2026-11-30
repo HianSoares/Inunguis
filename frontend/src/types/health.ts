@@ -14,6 +14,9 @@ export interface ReadinessResponse {
   dependencies: DependencyStatus;
   writeback_enabled?: boolean;
   notifications_enabled?: boolean;
+  playbooks_enabled?: boolean;
+  playbooks_dry_run?: boolean;
+  containment_enabled?: boolean;
 }
 
 export interface ReadinessResult {

@@ -5,6 +5,7 @@ import {
   Inbox,
   Layers,
   ShieldCheck,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -20,6 +21,7 @@ type ActivePath =
   | "/expected"
   | "/incidents"
   | "/rules"
+  | "/playbooks"
   | "/reports/tuning";
 
 interface NavItem {
@@ -52,6 +54,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
     groupLabel: "Intelligence",
     items: [
       { label: "Regras Aprendidas", href: "/rules", icon: BookOpenCheck, sectionLabel: "Rules" },
+      { label: "Playbooks SOAR", href: "/playbooks", icon: Workflow, sectionLabel: "Playbooks" },
       {
         label: "Analytics de Tuning",
         href: "/reports/tuning",

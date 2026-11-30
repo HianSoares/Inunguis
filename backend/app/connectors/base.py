@@ -50,6 +50,24 @@ def is_placeholder_or_empty(value: str | None) -> bool:
     return ".corp.example" in cleaned.lower()
 
 
+def is_public_ip(value: str) -> bool:
+    """Return True only when value is a valid globally routable IP address."""
+    try:
+        addr = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return False
+
+    return bool(
+        addr.is_global
+        and not addr.is_private
+        and not addr.is_loopback
+        and not addr.is_link_local
+        and not addr.is_multicast
+        and not addr.is_reserved
+        and not addr.is_unspecified
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class WritebackResult:
     """Outcome of a best-effort remote alert/offense close operation."""
@@ -57,6 +75,18 @@ class WritebackResult:
     status: Literal["success", "failed", "skipped"]
     source_tool: SourceTool
     external_alert_id: str
+    http_status: int | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ContainmentActionResult:
+    """Outcome of a remote containment call (IP Reference Set or Endpoint Isolation)."""
+
+    status: Literal["success", "failed", "simulated", "blocked"]
+    source_tool: SourceTool
+    action: Literal["block_ip", "isolate_endpoint"]
+    target: str
     http_status: int | None = None
     detail: str = ""
 
@@ -252,7 +282,7 @@ class BaseConnector(ABC):
         *,
         headers: dict[str, str] | None = None,
         params: dict[str, str | int] | None = None,
-        json_body: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | list[Any] | None = None,
         auth: httpx.BasicAuth | None = None,
         timeout_seconds: float | None = None,
         retry_attempts: int | None = None,
@@ -318,7 +348,7 @@ class BaseConnector(ABC):
         *,
         headers: dict[str, str] | None = None,
         params: dict[str, str | int] | None = None,
-        json_body: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | list[Any] | None = None,
         auth: httpx.BasicAuth | None = None,
         timeout_seconds: float | None = None,
         retry_attempts: int | None = None,
@@ -344,7 +374,7 @@ class BaseConnector(ABC):
         url: str,
         headers: dict[str, str] | None,
         params: dict[str, str | int] | None,
-        json_body: dict[str, Any] | None,
+        json_body: dict[str, Any] | list[Any] | None,
         auth: httpx.BasicAuth | None,
     ) -> httpx.Response:
         try:

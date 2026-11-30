@@ -185,6 +185,36 @@ class IngestionService:
                     error_type=type(exc).__name__,
                 )
 
+    async def _evaluate_playbooks(
+        self,
+        events: Sequence[tuple[uuid.UUID, CorrelationResult | None]],
+    ) -> None:
+        """Evaluate declarative playbooks safely for newly ingested alerts."""
+        from app.services.playbook_engine import PlaybookEngine
+
+        engine = PlaybookEngine(
+            self._session,
+            self._settings,
+            redis_client=self._redis_client,
+        )
+        for alert_id, _corr_result in events:
+            try:
+                alert = await self._repo.get_by_id(alert_id)
+                if alert is None:
+                    continue
+                await engine.evaluate_alert(
+                    alert,
+                    trigger="on_alert_created",
+                    executed_by="ingestion_worker",
+                    commit=True,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "ingestion_playbook_evaluation_failed",
+                    alert_id=str(alert_id),
+                    error_type=type(exc).__name__,
+                )
+
     async def sync(self, sources: list[SourceTool] | None = None) -> SyncResponse:
         """Execute ingestion across selected connectors, isolating per-source failures."""
         selected = set(sources) if sources else None
@@ -265,6 +295,12 @@ class IngestionService:
                     )
 
                 await self._session.commit()
+                if (
+                    created_events
+                    and self._settings.playbooks_enabled
+                    and not self._settings.ingestion_mock_mode
+                ):
+                    await self._evaluate_playbooks(created_events)
                 if created_events:
                     await self._dispatch_notifications(created_events)
 

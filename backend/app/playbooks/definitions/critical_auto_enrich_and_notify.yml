@@ -1,0 +1,20 @@
+id: critical-auto-enrich-and-notify
+name: Auto Enrich & Notify Critical Alerts
+description: Enriquece IOCs e notifica o canal SOC quando alertas criticos ou altos com score >= 80 chegam.
+enabled: true
+trigger: on_alert_created
+conditions:
+  - field: severity
+    operator: in
+    value:
+      - critical
+      - high
+  - field: risk_score
+    operator: gte
+    value: 80
+actions:
+  - type: enrich_alert
+    params: {}
+  - type: notify_soc
+    params:
+      channel: default

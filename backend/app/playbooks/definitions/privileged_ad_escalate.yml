@@ -1,0 +1,16 @@
+id: privileged-ad-escalate
+name: Escalate Privileged AD Identity
+description: Sinaliza e notifica o SOC quando o contexto do Active Directory identifica conta privilegiada envolvida.
+enabled: true
+trigger: on_alert_created
+conditions:
+  - field: enrichment.is_privileged
+    operator: eq
+    value: true
+actions:
+  - type: add_tag
+    params:
+      tag: privileged_account
+  - type: notify_soc
+    params:
+      priority: high

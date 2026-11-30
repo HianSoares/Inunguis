@@ -27,6 +27,7 @@ import {
   SpikeBadge,
   TtlRemainingBadge,
 } from "@/components/alerts/AlertBadges";
+import { AlertContainmentPanel } from "@/components/alerts/AlertContainmentPanel";
 import { AlertEnrichmentPanel } from "@/components/alerts/AlertEnrichmentPanel";
 import { CloseAlertModal } from "@/components/alerts/CloseAlertModal";
 import { SocMemoryPanel } from "@/components/alerts/SocMemoryPanel";
@@ -72,6 +73,7 @@ export function AlertInspectionDrawer({
   const [isCloseSubmitting, setIsCloseSubmitting] = useState<boolean>(false);
   const [closeError, setCloseError] = useState<string | null>(null);
   const [writebackEnabled, setWritebackEnabled] = useState<boolean>(false);
+  const [containmentEnabled, setContainmentEnabled] = useState<boolean>(false);
   const [reopenJustification, setReopenJustification] = useState<string>("");
   const [isReopenSubmitting, setIsReopenSubmitting] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{
@@ -85,11 +87,13 @@ export function AlertInspectionDrawer({
       .then((res) => {
         if (!controller.signal.aborted) {
           setWritebackEnabled(Boolean(res.data.writeback_enabled));
+          setContainmentEnabled(Boolean(res.data.containment_enabled));
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setWritebackEnabled(false);
+          setContainmentEnabled(false);
         }
       });
     return () => {
@@ -549,6 +553,12 @@ export function AlertInspectionDrawer({
                     </div>
                   </div>
                 )}
+
+                <AlertContainmentPanel
+                  alert={alert}
+                  containmentEnabled={containmentEnabled}
+                  onContained={reload}
+                />
               </div>
             )}
 

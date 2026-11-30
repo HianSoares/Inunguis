@@ -71,7 +71,11 @@ export function isReadinessResponse(value: unknown): value is ReadinessResponse 
     isDependencyStatus(value.dependencies) &&
     (value.writeback_enabled === undefined || typeof value.writeback_enabled === "boolean") &&
     (value.notifications_enabled === undefined ||
-      typeof value.notifications_enabled === "boolean")
+      typeof value.notifications_enabled === "boolean") &&
+    (value.playbooks_enabled === undefined || typeof value.playbooks_enabled === "boolean") &&
+    (value.playbooks_dry_run === undefined || typeof value.playbooks_dry_run === "boolean") &&
+    (value.containment_enabled === undefined ||
+      typeof value.containment_enabled === "boolean")
   );
 }
 
