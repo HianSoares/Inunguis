@@ -8,6 +8,7 @@
   </p>
 
   <p>
+    <img src="https://img.shields.io/badge/Release-v2.0.0-10B981?style=flat-square" alt="Release v2.0.0" />
     <img src="https://img.shields.io/badge/Backend-Python%203.12%20%7C%20FastAPI-10B981?style=flat-square" alt="Python 3.12 FastAPI" />
     <img src="https://img.shields.io/badge/Frontend-Next.js%2015%20%7C%20TypeScript-18181B?style=flat-square" alt="Next.js 15 TypeScript" />
     <img src="https://img.shields.io/badge/Database-PostgreSQL%2016%20%2B%20pgvector-18181B?style=flat-square" alt="PostgreSQL 16 pgvector" />
@@ -15,6 +16,30 @@
     <img src="https://img.shields.io/badge/Deploy-Docker%20Compose-10B981?style=flat-square" alt="Docker Compose" />
   </p>
 </div>
+
+---
+
+## Instalação Rápida (1 Comando)
+
+Suba a stack completa (**PostgreSQL + pgvector**, **Redis**, **FastAPI**, **Celery Worker/Beat** e **Next.js**) em poucos minutos:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/HianSoares/Inunguis/main/scripts/install.ps1 | iex
+```
+
+**Linux / macOS (Bash):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/HianSoares/Inunguis/main/scripts/install.sh | bash
+```
+
+**O que o instalador faz automaticamente:**
+- **Validação Pré-voo:** verifica Docker ativo, Docker Compose v2 e disponibilidade das portas `3000` e `8000`.
+- **Download Automático:** clona o repositório (ou baixa o pacote ZIP caso `git` não esteja instalado) em `./Inunguis`.
+- **Segredos & Wizard Opcional:** gera automaticamente senhas fortes e chave JWT em `.env`, e oferece um wizard interativo para conectar **IBM QRadar**, **Trend Vision One** e **Wazuh Indexer**.
+- **Deploy & Migrações:** constrói as imagens, aguarda o healthcheck do backend e aplica `alembic upgrade head`.
+
+> **Sem chaves de API agora?** Sem problema: basta pressionar `ENTER` para pular todas as integrações no wizard. O instalador configura `INGESTION_MOCK_MODE=true` automaticamente e sobe a plataforma em **Modo Demo** com alertas simulados prontos para testar.
 
 ---
 
@@ -47,56 +72,62 @@ Todo o pipeline opera integralmente em infraestrutura local (**zero envio de ale
 |  - Correlacao Cross-Tool (janela 60 min) em Incidentes (/incidents)     |
 |  - Camada 1: Fingerprints SHA-256 + TTL (30/60/90d) + Spike Detection   |
 |  - Camada 2: Memoria do SOC via pgvector HNSW (embeddings locais 384d)  |
+|  - Enriquecimento IOC (Threat Intel 24h) + AD Read-Only + Playbooks     |
 +------------------------------------+------------------------------------+
                                      |
                                      v
 +-------------------------------------------------------------------------+
-|            4. TRIAGEM ENTERPRISE, TUNING & AUDITORIA IMUTAVEL           |
-|  - Console Next.js Precision Dark Mode + Drawers laterais + Auto 30s    |
-|  - Trilha append-only em audit_logs com encadeamento criptografico SHA256|
-|  - Relatorios de Tuning na Origem com exportacao CSV anti-Formula Inj.  |
+|            4. TRIAGEM ENTERPRISE, RESPOSTA & AUDITORIA IMUTAVEL         |
+|  - Console Next.js Precision Dark Mode + Drawers + Metricas (/metrics)  |
+|  - Write-Back bidirecional + Contencao Rapida + Notificacoes Cirurgicas |
+|  - SSO Corporativo Keycloak (OIDC/PKCE) + RBAC + Audit Log SHA-256      |
 +-------------------------------------------------------------------------+
 ```
 
 ---
 
-## Principais Recursos
+## Principais Recursos (v2.0.0)
 
 ### Conectores Reais & Proteção Anti-SSRF
 - **IBM QRadar (`/api/siem/offenses`):** busca todas as offenses com `status=OPEN` utilizando paginação completa via header HTTP `Range: items=0-199` (até 50 páginas por ciclo), evitando truncamento silencioso da fila.
 - **Trend Vision One (`/v3.0/workbench/alerts`):** consulta alertas ativos (`TMV1-Filter: investigationStatus eq 'New' or investigationStatus eq 'In Progress'`), segue paginação via `nextLink` com validação estrita de esquema/host (*same-origin* anti-SSRF) e filtra defensivamente status já encerrados.
-- **Wazuh Indexer (`/wazuh-alerts-*/_search`):** autenticação básica isolada e detecção automática de configuração placeholder/ausente (`status="skipped"` limpo no worker, sem poluir logs com erros periódicos).
+- **Wazuh Indexer (`/wazuh-alerts-*/_search`):** cliente OpenSearch REST com autenticação básica isolada, filtro por `WAZUH_MIN_RULE_LEVEL`, normalização OCSF-lite e detecção automática de configuração placeholder/ausente (`status="skipped"`).
 - **Resiliência:** timeouts explícitos (`httpx`), retry exponencial apenas para falhas transitórias (`429`/`5xx`/rede), *circuit breaker* por conector e bloqueio de redirecionamentos (`follow_redirects=False`).
 
-### Reconciliação Automática de Estado (*State Reconciliation*)
-- Espelha na `/inbox` exatamente o que permanece aberto nas fontes autoritativas (**QRadar** e **Trend Vision One**).
-- Alertas locais ativos (`open`, `in_progress`, `reopened`) que deixam de constar como abertos na resposta da origem são automaticamente encerrados (`status="closed"`, `closed_at` preenchido) com justificativa `"Fechado remotamente na origem (<source_tool>)"` em `triage_history` e registro `alert.reconcile.auto_close` em `audit_logs`.
-- **Fail-safe estrito:** executada apenas quando `INGESTION_MOCK_MODE=false` **e** o conector conclui o ciclo completo com `status="ok"`. Em caso de timeout, erro de rede ou HTTP `4xx`/`5xx`, a transação sofre `rollback()` e **nenhum** alerta local é fechado.
-- O endpoint `/api/v1/ingestion/sync` e o botão **Sync** da barra lateral retornam `auto_closed` por fonte e `total_auto_closed`.
+### Reconciliação Automática de Estado (*State Reconciliation*) & Polling Distribuído
+- Espelha na `/inbox` exatamente o que permanece aberto nas fontes autoritativas (**QRadar** e **Trend Vision One**), fechando automaticamente alertas locais encerrados na origem (`alert.reconcile.auto_close`) somente quando `INGESTION_MOCK_MODE=false` e `status="ok"`.
+- **Celery Beat** agenda `hub_soar.ingestion.poll_connectors` no intervalo `INGESTION_POLL_INTERVAL_SECONDS` com **lock distribuído atômico no Redis** (`SET ... NX EX` + script Lua) para evitar sobreposição entre ciclos.
 
-### Polling Distribuído com Lock no Redis
-- **Celery Beat** agenda `hub_soar.ingestion.poll_connectors` no intervalo configurado em `INGESTION_POLL_INTERVAL_SECONDS` (padrão `60s`; recomendado `30s` ou `60s`).
-- **Lock distribuído atômico:** cada ciclo adquire `SET inunguis:ingestion:lock <token> NX EX <ttl>` antes de consultar as APIs externas e libera apenas o próprio token via script Lua no `finally`, impedindo sobreposição de execuções caso uma origem responda mais lentamente que o intervalo do Beat.
+### Write-Back Bidirecional & Notificações Cirúrgicas
+- **Write-Back Bidirecional (`WRITEBACK_ENABLED`):** ao encerrar um alerta no Inunguis, propaga o fechamento e nota de justificativa para o **IBM QRadar** (com razão de fechamento mapeada) e **Trend Vision One** (falha remota não bloqueia a triagem local e registra erro auditável).
+- **Notificações Cirúrgicas (`NOTIFICATIONS_ENABLED`):** dispara alertas críticos ou incidentes cross-tool para **Microsoft Teams** (Adaptive Cards) e **Telegram** (com sanitização anti-injection e *rate limiting*).
 
-### Interface Enterprise (Precision Dark Mode)
-- Frontend **Next.js 15 (`standalone`)** com fontes **`Inter` e `JetBrains Mono` self-hosted localmente** (100% funcional sem internet em ambiente on-premise).
-- **Tabelas de alta densidade** com `tabular-nums`, badges translúcidos com borda `1px`, **Slide-Over Drawers** em `/inbox`, `/expected` e `/incidents` (*Overview*, *Entities*, *SOC Memory*, *Payload JSON* com syntax highlight, *Timeline / Actions*) sem perder o contexto da fila.
-- **Filtro padrão de ativos (`status=active`):** exibe imediatamente alertas `open`, `in_progress` e `reopened`, mantendo opções `Todos` e `Fechados` para auditoria histórica, além de **auto-refresh silencioso a cada 30s** quando a aba está visível (preservando o drawer aberto sem piscar a tela).
+### Threat Intelligence, Contexto AD & Memória Semântica (`pgvector`)
+- **Threat Intelligence com Cache Redis 24h (`THREAT_INTEL_ENABLED`):** enriquecimento plugável via **AbuseIPDB**, **VirusTotal** e **GreyNoise** diretamente no Drawer lateral.
+- **Contexto Active Directory Read-Only (`AD_ENRICHMENT_ENABLED`):** consulta atributos organizacionais via LDAP/LDAPS e destaca contas pertencentes a grupos privilegiados (`Domain Admins`, etc.).
+- **Aprendizado Contínuo (L1/L2) & Tuning:** fingerprints SHA-256 com TTL (`30`/`60`/`90` dias), **Spike Detection** (força `risk_score >= 85`), busca vetorial em `pgvector` HNSW ("Casos Similares") e relatórios `/reports/tuning` com exportação CSV protegida contra *CSV Formula Injection*.
 
-### Aprendizado Contínuo (L1/L2) & Tuning na Origem
-- **Camada 1 Determinística (`/rules`, `/expected`):** gera fingerprints SHA-256 resilientes a tokens voláteis, promove regras candidatas após 3 fechamentos consistentes mediante aprovação `soc_analyst_n2` / `detection_engineer` com TTL obrigatório (`30`/`60`/`90` dias) e anulação automática via **Spike Detection** (força `risk_score >= 85` se o volume horário romper o baseline).
-- **Camada 2 Vetorial ("Memória do SOC"):** consulta semântica em `pgvector` (HNSW) exibindo precedentes similares e justificativas históricas diretamente no alerta/incidente.
-- **Analytics de Tuning (`/reports/tuning`):** ranqueia regras mais ruidosas por ferramenta com economia estimada e exportação CSV protegida contra *CSV Formula Injection*.
+### Motor de Playbooks (Dry-Run) & Contenção Rápida
+- **Playbooks Declarativos (`PLAYBOOKS_ENABLED`, `PLAYBOOKS_DRY_RUN=true`):** executa regras YAML/JSON em eventos de alerta/incidente com modo simulação seguro habilitado por padrão e trilha auditável de execução.
+- **Contenção Rápida no Drawer (`CONTAINMENT_ENABLED`):** bloqueio de IP em Reference Set do **QRadar** e isolamento de endpoint no **Trend Vision One**, protegidos por RBAC (`soc_analyst_n2` / `admin`) e confirmação explícita.
+
+### SSO Corporativo (Keycloak OIDC), Métricas SOC & Interface Enterprise
+- **SSO OIDC / PKCE (`OIDC_ENABLED`):** login corporativo integrado ao Keycloak com validação de assinatura via JWKS e mapeamento configurável de roles para o RBAC do Inunguis.
+- **Métricas SOC (`/metrics`):** cálculo automático de **MTTA**, **MTTR**, taxa de falsos positivos e distribuição de volume por fonte e severidade.
+- **Precision Dark Mode (Next.js 15):** fontes **`Inter` e `JetBrains Mono` self-hosted localmente** (100% offline), tabelas densas com `tabular-nums`, *Slide-Over Drawers* e auto-refresh silencioso a cada 30s.
 
 ---
 
-## Guia Rápido (Quick Start com Docker)
+## Instalação Manual e Operação
+
+<details>
+<summary><strong>Instalação Manual (passo a passo)</strong> — clique para expandir</summary>
 
 ### 1. Configurar variáveis de ambiente
 ```powershell
 Copy-Item .env.example .env
 ```
-Edite o arquivo `.env` substituindo todos os valores `CHANGE_ME_*` por segredos fortes e credenciais reais de serviço (mantenha `INGESTION_MOCK_MODE=true` caso queira testar inicialmente com fixtures offline).
+Edite o arquivo `.env` substituindo os valores `CHANGE_ME_*` por segredos fortes e credenciais reais de serviço (mantenha `INGESTION_MOCK_MODE=true` caso queira testar com fixtures offline).
 
 ### 2. Subir a stack completa (`postgres`, `redis`, `backend`, `worker`, `beat`, `frontend`)
 ```powershell
@@ -125,15 +156,18 @@ docker compose --profile app exec backend alembic upgrade head
 
 | Variável | Padrão / Exemplo | Descrição |
 | :--- | :--- | :--- |
-| `INGESTION_MOCK_MODE` | `false` (ou `true` p/ offline) | Alterna entre fixtures JSON locais e APIs reais |
-| `INGESTION_POLL_INTERVAL_SECONDS` | `60` (ex.: `30` no `.env`) | Intervalo de execução automática do Celery Beat |
-| `CONNECTOR_HTTP_TIMEOUT_SECONDS` | `15` | Timeout HTTP explícito nas chamadas aos conectores |
-| `CONNECTOR_TLS_VERIFY` | `true` | Validação estrita de certificado TLS nas integrações |
-| `CUSTOM_CA_BUNDLE_PATH` | `""` | Caminho opcional para CA corporativa interna |
+| `INGESTION_MOCK_MODE` | `true` (ou `false` em prod) | Alterna entre fixtures JSON locais e APIs reais |
+| `INGESTION_POLL_INTERVAL_SECONDS` | `60` | Intervalo de execução automática do Celery Beat |
 | `QRADAR_BASE_URL` / `QRADAR_SEC_TOKEN` | `https://qradar.corp.example` | Endpoint base e token SEC do IBM QRadar |
 | `TREND_V1_BASE_URL` / `TREND_V1_API_TOKEN` | `https://api.xdr.trendmicro.com` | Endpoint base e Bearer token do Trend Vision One |
 | `WAZUH_INDEXER_URL` / `_USER` / `_PASSWORD` | `https://wazuh-indexer.corp.example:9200` | Credenciais do Wazuh Indexer (`skipped` se placeholder) |
+| `WRITEBACK_ENABLED` / `CONTAINMENT_ENABLED` | `false` | Habilita fechamento na origem e ações de contenção |
+| `THREAT_INTEL_ENABLED` / `AD_ENRICHMENT_ENABLED` | `false` | Habilita APIs de Threat Intel e consultas AD LDAP |
+| `PLAYBOOKS_ENABLED` / `PLAYBOOKS_DRY_RUN` | `false` / `true` | Motor declarativo YAML/JSON (simulação segura por padrão) |
+| `OIDC_ENABLED` / `OIDC_ISSUER_URL` | `false` / Keycloak realm | Login corporativo OIDC + PKCE com mapeamento RBAC |
 | `AUTH_PROVIDER` / `JWT_SECRET_KEY` | `local` / `CHANGE_ME_...` | Autenticação Local (Argon2id), AD/LDAP ou OIDC/SSO |
+
+</details>
 
 Consulte [`docs/DEPLOY-ON-PREMISE.md`](docs/DEPLOY-ON-PREMISE.md) para detalhes completos de endurecimento, RBAC e operação em produção.
 
@@ -141,8 +175,8 @@ Consulte [`docs/DEPLOY-ON-PREMISE.md`](docs/DEPLOY-ON-PREMISE.md) para detalhes 
 
 ## Segurança & Governança
 
-- **Menor Privilégio em API Keys:** utilize tokens *read-only* dedicados exclusivamente à leitura de offenses/alertas no QRadar, Trend Vision One e Wazuh. Nunca reutilize chaves administrativas.
-- **RBAC Aplicado no Servidor:** papéis oficiais `soc_analyst_n1`, `soc_analyst_n2`, `detection_engineer` e `admin` validados em cada endpoint da API FastAPI; aprovação/revogação de regras e sync manual respeitam segregação de funções.
-- **Trilha de Auditoria Imutável (`audit_logs`):** eventos críticos de triagem, reconciliação automática (`alert.reconcile.auto_close`), governança de regras e autenticação são gravados em modo *append-only* com encadeamento criptográfico **SHA-256** verificável via endpoint.
+- **Menor Privilégio em API Keys:** utilize tokens *read-only* dedicados exclusivamente à leitura de offenses/alertas quando `WRITEBACK_ENABLED=false` e `CONTAINMENT_ENABLED=false`. Nunca reutilize chaves administrativas.
+- **RBAC Aplicado no Servidor:** papéis oficiais `soc_analyst_n1`, `soc_analyst_n2`, `detection_engineer` e `admin` validados em cada endpoint da API FastAPI; contenção, aprovação/revogação de regras e sync manual respeitam segregação de funções.
+- **Trilha de Auditoria Imutável (`audit_logs`):** eventos críticos de triagem, reconciliação automática (`alert.reconcile.auto_close`), contenção, playbooks, governança de regras e autenticação são gravados em modo *append-only* com encadeamento criptográfico **SHA-256** verificável via endpoint.
 - **TLS & Anti-SSRF:** `CONNECTOR_TLS_VERIFY=true` habilitado por padrão (com suporte a `CUSTOM_CA_BUNDLE_PATH` para PKI interna), bloqueio de IPs loopback/link-local/metadata e `follow_redirects=False`.
 - **Privacidade (LGPD):** mascaramento configurável de PII (`LGPD_PII_MASKING_ENABLED=true`) e armazenamento/inferência vetorial 100% local.
